@@ -691,6 +691,14 @@ config TOUCHSCREEN_MTOUCH
 	  To compile this driver as a module, choose M here: the
 	  module will be called mtouch.
 
+config TOUCHSCREEN_NT36523_SPI
+	tristate "Novatek NT36523/NT36532 SPI touchscreen"
+	depends on DRM || DRM = n
+	help
+	  Say Y here if you have a Novatek NT36523/NT36532 touchscreen
+	  connected to your system by SPI bus (Xiaomi Pad 6 Pro "liuqin").
+	  If unsure, say N.
+
 config TOUCHSCREEN_NOVATEK_NVT_TS
 	tristate "Novatek NT11205 touchscreen support"
 	depends on I2C
