@@ -82,3 +82,4 @@ obj-$(CONFIG_HDCP_QSEECOM) += hdcp_qseecom.o
 obj-$(CONFIG_MMHARDWARE_DETECTION) += mmhardware_sysfs.o
 obj-$(CONFIG_MI_IOTURBO_SUPPORT) += mi-ioturbo/
 obj-$(CONFIG_MI_GAMEKEY) += mi_gamekey/
+obj-$(CONFIG_PERF_HELPER) += perf_helper.o

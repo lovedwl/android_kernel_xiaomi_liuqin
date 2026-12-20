@@ -34,3 +34,6 @@ obj-$(CONFIG_PKVM_PVIOMMU) += pkvm-pviommu.o
 # vendor qcom io-pgtable fork (for kgsl); qcom-iommu-util.c not built yet (6.12 iommu API drift)
 obj-$(CONFIG_QCOM_IOMMU_UTIL) += qcom_iommu_util.o
 qcom_iommu_util-y := qcom-io-pgtable-arm.o
+obj-$(CONFIG_QCOM_IOMMU_DEBUG) += qcom_iommu_debug.o
+qcom_iommu_debug-y += qcom-iommu-debug.o
+qcom_iommu_debug-y += qcom-iommu-debug-user.o

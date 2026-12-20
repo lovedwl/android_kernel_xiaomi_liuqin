@@ -698,3 +698,9 @@ config MI_IOTURBO_SUPPORT
 	  This adds support for mi ioturbo function (Xiaomi vendor).
 
 source "drivers/misc/mi_gamekey/Kconfig"
+
+config PERF_HELPER
+	tristate "Perflock helper"
+	default n
+	help
+	  this module support record perf lock history and other perf messages.

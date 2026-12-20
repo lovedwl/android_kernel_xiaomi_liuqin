@@ -13,8 +13,13 @@
 #include <linux/firmware/qcom/qcom_tzmem.h>
 #include <linux/arm-smccc.h>
 #include <linux/dma-mapping.h>
+#include <linux/wait.h>
 
 #include "qcom_scm.h"
+
+/* Xiaomi TZ log wakeup (ported from msm-5.10 qcom_scm-smc.c) */
+DECLARE_WAIT_QUEUE_HEAD(tzdbg_log_wq);
+EXPORT_SYMBOL(tzdbg_log_wq);
 
 /**
  * struct arm_smccc_args
@@ -218,6 +223,8 @@ int __scm_smc_call(struct device *dev, const struct qcom_scm_desc *desc,
 		res->result[1] = smc_res.a2;
 		res->result[2] = smc_res.a3;
 	}
+
+	wake_up_interruptible(&tzdbg_log_wq);
 
 	return (long)smc_res.a0 ? qcom_scm_remap_error(smc_res.a0) : 0;
 

@@ -241,7 +241,8 @@ void mhi_arch_mission_mode_enter(struct mhi_controller *mhi_cntrl)
 	int ret;
 
 	/* Set target PCIe link speed as maximum device/link is capable of */
-	ret = msm_pcie_set_target_link_speed(pci_domain_nr(pci_dev->bus), 0);
+	ret = msm_pcie_set_target_link_speed(pci_domain_nr(pci_dev->bus), 0,
+					     true);
 	if (ret) {
 		MHI_CNTRL_ERR("Failed to set PCIe target link speed\n");
 		return;

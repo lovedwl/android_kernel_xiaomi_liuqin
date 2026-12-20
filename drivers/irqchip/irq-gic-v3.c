@@ -23,6 +23,7 @@
 #include <linux/syscore_ops.h>
 #include <linux/iopoll.h>
 #include <trace/hooks/gic_v3.h>
+#include <trace/hooks/gic.h>
 
 #include <linux/irqchip.h>
 #include <linux/irqchip/arm-gic-common.h>
@@ -56,22 +57,6 @@ struct redist_region {
 	void __iomem		*redist_base;
 	phys_addr_t		phys_base;
 	bool			single_redist;
-};
-
-struct gic_chip_data {
-	struct fwnode_handle	*fwnode;
-	phys_addr_t		dist_phys_base;
-	void __iomem		*dist_base;
-	struct redist_region	*redist_regions;
-	struct rdists		rdists;
-	struct irq_domain	*domain;
-	u64			redist_stride;
-	u32			nr_redist_regions;
-	u64			flags;
-	bool			has_rss;
-	unsigned int		ppi_nr;
-	struct partition_affinity *parts;
-	unsigned int		nr_parts;
 };
 
 struct partition_affinity {
@@ -1539,8 +1524,15 @@ static int gic_v3_suspend(void)
 	return ret;
 }
 
+void gic_resume(void)
+{
+	trace_android_vh_gic_resume(&gic_data);
+}
+EXPORT_SYMBOL_GPL(gic_resume);
+
 static struct syscore_ops gic_syscore_ops = {
 	.suspend = gic_v3_suspend,
+	.resume = gic_resume,
 };
 
 static void gic_syscore_init(void)

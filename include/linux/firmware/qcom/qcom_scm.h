@@ -90,6 +90,15 @@ int qcom_scm_invoke_smc_legacy(phys_addr_t in_buf, size_t in_buf_size,
 int qcom_scm_invoke_callback_response(phys_addr_t out_buf, size_t out_buf_size,
 			int32_t *result, u64 *response_type, unsigned int *data);
 
+/* TZ log / qsee log SCM calls (ported from msm-5.10) */
+int qcom_scm_get_tz_log_feat_id(u64 *version);
+int qcom_scm_get_tz_feat_id_version(u64 feat_id, u64 *version);
+int qcom_scm_register_qsee_log_buf(phys_addr_t buf, size_t len);
+int qcom_scm_query_encrypted_log_feature(u64 *enabled);
+int qcom_scm_request_encrypted_log(phys_addr_t buf, size_t len, uint32_t log_id,
+				   bool is_full_tz_logs_supported,
+				   bool is_full_tz_logs_enabled);
+
 int qcom_scm_set_cold_boot_addr(void *entry);
 int qcom_scm_set_warm_boot_addr(void *entry);
 void qcom_scm_cpu_power_down(u32 flags);
