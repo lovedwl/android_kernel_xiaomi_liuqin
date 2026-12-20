@@ -136,23 +136,29 @@ static bool simplefb_clear_lines(u32 y, u32 lines)
 	return true;
 }
 
+/* Scale factor: a 16x32 glyph is too small for a phone camera at 300 ppi. */
+#define SIMPLEFB_SCALE 1
+
+static unsigned int simplefb_cw(void) { return font->width * SIMPLEFB_SCALE; }
+static unsigned int simplefb_ch(void) { return font->height * SIMPLEFB_SCALE; }
+
 static void simplefb_write_char(u32 *dst, unsigned char c, unsigned int h)
 {
 	const u8 *src;
-	int m, n, bytes;
+	int m, n, k, bytes;
 	u8 x;
 
 	bytes = BITS_TO_BYTES(font->width);
 	src = font->data + c * font->height * bytes + h * bytes;
 
 	for (m = 0; m < font->width; m++) {
+		u32 color;
+
 		n = m % 8;
 		x = *(src + m / 8);
-		if ((x >> (7 - n)) & 1)
-			*dst = SIMPLEFB_WHITE;
-		else
-			*dst = SIMPLEFB_BLACK;
-		dst++;
+		color = ((x >> (7 - n)) & 1) ? SIMPLEFB_WHITE : SIMPLEFB_BLACK;
+		for (k = 0; k < SIMPLEFB_SCALE; k++)
+			*dst++ = color;
 	}
 }
 
@@ -171,7 +177,7 @@ static void simplefb_earlycon_write(struct console *con, const char *str,
 	void *dst;
 
 	while (num) {
-		unsigned int linemax = (fb_width - cur_x) / font->width;
+		unsigned int linemax = (fb_width - cur_x) / simplefb_cw();
 		unsigned int h, count;
 
 		/*
@@ -185,41 +191,44 @@ static void simplefb_earlycon_write(struct console *con, const char *str,
 			count = linemax;
 
 		for (h = 0; h < font->height; h++) {
-			unsigned int n, x;
+			unsigned int n, x, r;
 
-			dst = simplefb_map((cur_y + h) * (unsigned long)fb_stride,
-					   fb_stride);
-			if (!dst)
-				return;
+			for (r = 0; r < SIMPLEFB_SCALE; r++) {
+				dst = simplefb_map((cur_y + h * SIMPLEFB_SCALE + r) *
+						   (unsigned long)fb_stride,
+						   fb_stride);
+				if (!dst)
+					return;
 
-			s = str;
-			n = count;
-			x = cur_x;
+				s = str;
+				n = count;
+				x = cur_x;
 
-			while (n-- > 0) {
-				simplefb_write_char(dst + x * 4, *s, h);
-				x += font->width;
-				s++;
+				while (n-- > 0) {
+					simplefb_write_char(dst + x * 4, *s, h);
+					x += simplefb_cw();
+					s++;
+				}
+
+				simplefb_unmap(dst, fb_stride);
 			}
-
-			simplefb_unmap(dst, fb_stride);
 		}
 
 		num -= count;
-		cur_x += count * font->width;
+		cur_x += count * simplefb_cw();
 		str += count;
 
 		if (num > 0 && *str == '\n') {
 			cur_x = 0;
-			cur_y += font->height;
+			cur_y += simplefb_ch();
 			str++;
 			num--;
-		} else if (cur_x + font->width > fb_width) {
+		} else if (cur_x + simplefb_cw() > fb_width) {
 			cur_x = 0;
-			cur_y += font->height;
+			cur_y += simplefb_ch();
 		}
 
-		if (cur_y + font->height > fb_height) {
+		if (cur_y + simplefb_ch() > fb_height) {
 			if (!simplefb_wrap())
 				return;
 		}
@@ -336,7 +345,7 @@ static int __init simplefb_earlycon_setup(struct earlycon_device *device,
 		return -ENODEV;
 
 	/* get_default_font() scores, it does not reject a font that cannot fit. */
-	if (fb_width < font->width || fb_height < font->height)
+	if (fb_width < simplefb_cw() || fb_height < simplefb_ch())
 		return -ENODEV;
 
 	/*
