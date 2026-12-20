@@ -662,3 +662,39 @@ config QSEECOM
 	depends on QCOM_SCM
 	help
 	  QSEECom driver for Qualcomm TEE communication.
+
+config HDCP_QSEECOM
+	tristate "QTI High-Bandwidth Digital Content Protection Module"
+	depends on QSEECOM
+	help
+	  This module implements HDCP 2.2 features over external interfaces
+	  such as the DisplayPort interface. It exposes APIs for the interface
+	  driver to communicate with QTI Secure Execution Environment (QSEE)
+	  via the QSEECOM Driver and also communicates with the Receiver via
+	  APIs exposed by the interface driver.
+
+# Kept here (drivers/misc/Kconfig is sourced before drivers/video/Kconfig) so
+# the tristate definition wins over the bool one in techpack/display/Kconfig.
+config MSM_EXT_DISPLAY
+	tristate "MSM External Display Driver"
+	depends on DRM
+	help
+	  Enabling this option adds MSM External Display Driver.
+	  External Display driver was added to support the communication
+	  between external display driver and its counterparts.
+	  This should be enabled to support audio & video over HDMI or
+	  DP for hot pluggable sink devices.
+
+config MMHARDWARE_DETECTION
+	tristate "Register xiaomi mmhardware detection module"
+	default n
+	help
+	  This adds support for mmhardware detection (Xiaomi vendor).
+
+config MI_IOTURBO_SUPPORT
+	tristate "xiaomi ioturbo function"
+	default n
+	help
+	  This adds support for mi ioturbo function (Xiaomi vendor).
+
+source "drivers/misc/mi_gamekey/Kconfig"

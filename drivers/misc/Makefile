@@ -78,3 +78,7 @@ obj-$(CONFIG_PKVM_IOMMU_TEMPLATE)  += pkvm-iommu-temp/
 obj-$(CONFIG_QSEECOM) += qseecom-mod.o
 qseecom-mod-$(CONFIG_QSEECOM) := qseecom.o
 qseecom-mod-$(CONFIG_COMPAT) += compat_qseecom.o
+obj-$(CONFIG_HDCP_QSEECOM) += hdcp_qseecom.o
+obj-$(CONFIG_MMHARDWARE_DETECTION) += mmhardware_sysfs.o
+obj-$(CONFIG_MI_IOTURBO_SUPPORT) += mi-ioturbo/
+obj-$(CONFIG_MI_GAMEKEY) += mi_gamekey/
