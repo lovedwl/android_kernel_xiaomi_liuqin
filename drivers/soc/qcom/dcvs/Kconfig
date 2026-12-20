@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# QCOM DCVS drivers (vendor 5.10 port)
+#
+config QCOM_PMU_LIB
+	tristate "QCOM PMU Driver"
+	depends on ARCH_QCOM
+	default n
+	help
+	  This enables the QCOM PMU driver which manages and maintains
+	  per-CPU performance counters that are available on some
+	  Qualcomm Technologies, Inc. (QTI) chipsets. This includes
+	  preserving them across CPU idle and hotplug events.
+
+config QCOM_DCVS
+	tristate "QCOM DCVS Driver"
+	select INTERCONNECT
+	default n
+	help
+	  This enables the main QCOM DCVS framework which supports various
+	  DCVS HW blocks and voting interfaces that are supported on some
+	  Qualcomm Technologies, Inc. (QTI) chipsets.
+
+config QCOM_MEMLAT
+	tristate "QCOM Memlat Driver"
+	depends on QCOM_DCVS && QCOM_PMU_LIB
+	default n
+	help
+	  This enables the QCOM Memlat driver which monitors CPU performance
+	  counters to identify memory latency bound workloads and vote for
+	  DCVS HW (memory) frequencies through the QCOM DCVS framework.

@@ -14,6 +14,7 @@
 #include <linux/nvmem-consumer.h>
 #include <linux/of.h>
 #include <linux/of_reserved_mem.h>
+#include <linux/of_platform.h>
 #include <linux/regmap.h>
 #include <linux/sizes.h>
 #include <linux/slab.h>
@@ -5636,6 +5637,12 @@ static int qcom_llcc_probe(struct platform_device *pdev)
 	}
 
 	platform_set_drvdata(pdev, drv_data);
+	/*
+	 * Populate sub-devices described under the LLCC node (vendor
+	 * qcom,llcc-perfmon child, used by CONFIG_QCOM_LLCC_PERFMON).
+	 */
+	if (of_platform_populate(dev->of_node, NULL, NULL, dev) < 0)
+		dev_dbg(dev, "llcc populate failed\n");
 
 	return 0;
 err:

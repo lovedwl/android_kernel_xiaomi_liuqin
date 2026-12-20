@@ -72,6 +72,9 @@ static void _devm_pmic_glink_release_client(struct device *dev, void *res)
 	struct pmic_glink *pg = client->pg;
 	unsigned long flags;
 
+	if (!pg)
+		return;
+
 	spin_lock_irqsave(&pg->client_lock, flags);
 	list_del(&client->node);
 	spin_unlock_irqrestore(&pg->client_lock, flags);
@@ -84,7 +87,21 @@ struct pmic_glink_client *devm_pmic_glink_client_alloc(struct device *dev,
 						       void *priv)
 {
 	struct pmic_glink_client *client;
-	struct pmic_glink *pg = dev_get_drvdata(dev->parent);
+	struct pmic_glink *pg = dev->parent ? dev_get_drvdata(dev->parent) : NULL;
+
+	/*
+	 * pmic_glink's own clients (battmgr, ucsi, altmode) are auxiliary
+	 * devices whose parent is the pmic_glink device. Drivers that are
+	 * instantiated as plain platform devices from DT (e.g. the vendor QTI
+	 * battery charger) have no parent, so fall back to the single
+	 * pmic_glink instance. Return -EPROBE_DEFER if it is not up yet.
+	 */
+	if (!pg) {
+		guard(mutex)(&__pmic_glink_lock);
+		pg = __pmic_glink;
+	}
+	if (!pg)
+		return ERR_PTR(-EPROBE_DEFER);
 
 	client = devres_alloc(_devm_pmic_glink_release_client, sizeof(*client), GFP_KERNEL);
 	if (!client)

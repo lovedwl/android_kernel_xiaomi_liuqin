@@ -188,6 +188,8 @@ static int qcedev_open(struct inode *inode, struct file *file);
 static int qcedev_release(struct inode *inode, struct file *file);
 static int start_cipher_req(struct qcedev_control *podev);
 static int start_sha_req(struct qcedev_control *podev);
+/* declared in compat_qcedev.h only when CONFIG_COMPAT is enabled */
+long qcedev_ioctl(struct file *file, unsigned int cmd, unsigned long arg);
 
 static const struct file_operations qcedev_fops = {
 	.owner = THIS_MODULE,

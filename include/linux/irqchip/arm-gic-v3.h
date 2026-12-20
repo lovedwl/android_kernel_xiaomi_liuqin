@@ -659,6 +659,65 @@ static inline bool gic_enable_sre(void)
 
 int its_save_disable(void *data);
 void its_restore_enable(void *data);
+void gic_v3_dist_init(void);
+void gic_v3_cpu_init(void);
+void gic_resume(void);
+void gic_v3_dist_wait_for_rwp(void);
+
+
+/*
+ * The ITS_BASER structure - contains memory information, cached
+ * value of BASER register configuration and ITS page size.
+ */
+struct its_baser {
+	void		*base;
+	void		*shadow;
+	u64		val;
+	u32		order;
+	u32		psz;
+	/* Inherited from a sibling ITS, not freed here */
+	bool		shared;
+};
+
+struct its_shadow_tables {
+	struct its_baser	tables[GITS_BASER_NR_REGS];
+	void			*cmd_shadow;
+	void			*cmd_original;
+	void			*cmd_write;
+	size_t			cmdq_len;
+};
+
+typedef int (*its_init_emulate)(phys_addr_t its_phys_base, struct its_shadow_tables *shadow);
+
+void its_start_deprivilege(unsigned long *flags);
+int its_end_deprivilege(int ret, unsigned long *flags, its_init_emulate cb);
+
+int __init gic_pkvm_iter_early_redists(int (*cb)(phys_addr_t, u64));
+
+int gic_redist_deprivilege(int (*cb)(phys_addr_t));
+
+/*
+ * 6.12: moved here from drivers/irqchip/irq-gic-v3.c (it was private there)
+ * so that the android_vh_gic_resume() vendor hook users (msm_show_resume_irq)
+ * see the real layout, as on the 5.10 vendor kernel.
+ */
+struct redist_region;
+struct partition_affinity;
+struct gic_chip_data {
+	struct fwnode_handle	*fwnode;
+	phys_addr_t		dist_phys_base;
+	void __iomem		*dist_base;
+	struct redist_region	*redist_regions;
+	struct rdists		rdists;
+	struct irq_domain	*domain;
+	u64			redist_stride;
+	u32			nr_redist_regions;
+	u64			flags;
+	bool			has_rss;
+	unsigned int		ppi_nr;
+	struct partition_affinity *parts;
+	unsigned int		nr_parts;
+};
 
 #endif
 
