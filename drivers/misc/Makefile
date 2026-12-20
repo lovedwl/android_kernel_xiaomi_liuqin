@@ -74,3 +74,6 @@ obj-$(CONFIG_MISC_RP1)		+= rp1/
 obj-$(CONFIG_INTEL_SSEI)	+= issei/
 obj-$(CONFIG_PKVM_SMC_FILTER)	+= pkvm-smc/
 obj-$(CONFIG_PKVM_IOMMU_TEMPLATE) += pkvm-iommu-temp/
+obj-$(CONFIG_QSEECOM) += qseecom-mod.o
+qseecom-mod-$(CONFIG_QSEECOM) := qseecom.o
+qseecom-mod-$(CONFIG_COMPAT) += compat_qseecom.o

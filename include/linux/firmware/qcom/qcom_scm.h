@@ -60,6 +60,19 @@ enum qcom_scm_ice_cipher {
 #define QCOM_SCM_PERM_RWX (QCOM_SCM_PERM_RW | QCOM_SCM_PERM_EXEC)
 
 bool qcom_scm_is_available(void);
+int qcom_scm_enable_shm_bridge(void);
+int qcom_scm_delete_shm_bridge(u64 handle);
+int qcom_scm_create_shm_bridge(u64 pfn_and_ns_perm_flags,
+			u64 ipfn_and_s_perm_flags, u64 size_and_flags,
+			u64 ns_vmids, u64 *handle);
+int qcom_scm_invoke_smc(phys_addr_t in_buf, size_t in_buf_size,
+			phys_addr_t out_buf, size_t out_buf_size, int32_t *result,
+			u64 *response_type, unsigned int *data);
+int qcom_scm_invoke_smc_legacy(phys_addr_t in_buf, size_t in_buf_size,
+			phys_addr_t out_buf, size_t out_buf_size, int32_t *result,
+			u64 *response_type, unsigned int *data);
+int qcom_scm_invoke_callback_response(phys_addr_t out_buf, size_t out_buf_size,
+			int32_t *result, u64 *response_type, unsigned int *data);
 
 int qcom_scm_set_cold_boot_addr(void *entry);
 int qcom_scm_set_warm_boot_addr(void *entry);

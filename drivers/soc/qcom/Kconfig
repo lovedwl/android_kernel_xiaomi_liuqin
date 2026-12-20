@@ -327,3 +327,27 @@ config QCOM_UBWC_CONFIG
 	  (UBWC) engines across various IP blocks, which need to be initialized
 	  with coherent configuration data. This module functions as a single
 	  source of truth for that information.
+
+
+config SENSORS_SSC
+	tristate "Enable Sensors Driver Support for SSC"
+	depends on REMOTEPROC
+	help
+	  Say y or m here to enable Snapdragon Sensor Core(SSC)
+	  support for Qualcomm Technologies, Inc SoCs.
+
+
+config QCOM_SMCINVOKE
+	tristate "Qualcomm SMC Invoke"
+	depends on QCOM_SCM
+	help
+	  SMCInvoke driver.
+
+
+config QCOM_MEM_BUF_STUB
+	bool "Qualcomm mem_buf helper stub (6.12 port)"
+	default y
+	help
+	  Stand-in for the Qualcomm mem_buf dma-buf helpers used by qseecom and
+	  smcinvoke.  The real mem_buf needs the vendor Gunyah stack, which is
+	  not present in mainline 6.12.

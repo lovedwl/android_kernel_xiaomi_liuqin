@@ -41,3 +41,7 @@ qcom_ice-objs			+= ice.o
 obj-$(CONFIG_QCOM_INLINE_CRYPTO_ENGINE)	+= qcom_ice.o
 obj-$(CONFIG_QCOM_PBS) +=	qcom-pbs.o
 obj-$(CONFIG_QCOM_UBWC_CONFIG) += ubwc_config.o
+obj-$(CONFIG_SENSORS_SSC) += sensors_ssc.o
+obj-$(CONFIG_QCOM_SMCINVOKE) += smcinvoke_mod.o
+smcinvoke_mod-y	+= smcinvoke_kernel.o smcinvoke.o
+obj-$(CONFIG_QCOM_MEM_BUF_STUB) += mem_buf_stub.o
