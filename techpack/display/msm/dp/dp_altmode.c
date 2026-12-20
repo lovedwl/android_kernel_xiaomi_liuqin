@@ -3,6 +3,7 @@
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
  */
 
+#include <linux/of_platform.h>
 #include <linux/slab.h>
 #include <linux/device.h>
 #include <linux/delay.h>
