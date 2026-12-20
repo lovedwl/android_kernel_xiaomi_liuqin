@@ -76,6 +76,16 @@ struct snd_usb_audio {
 
 	unsigned int num_intf_to_ctrl;
 	struct snd_intf_to_ctrl intf_to_ctrl[MAX_CARD_INTERFACES];
+
+	/* QTI vendor additions for snd-usb-audio-qmi (USB audio offload) */
+	struct mutex dev_lock;	/* to protect any race with disconnect */
+	int card_num;		/* cache pcm card number to use upon disconnect */
+	void (*disconnect_cb)(struct snd_usb_audio *chip);
+
+	ANDROID_KABI_RESERVE(1);
+	ANDROID_KABI_RESERVE(2);
+	ANDROID_KABI_RESERVE(3);
+	ANDROID_KABI_RESERVE(4);
 };
 
 #define USB_AUDIO_IFACE_UNUSED	((void *)-1L)

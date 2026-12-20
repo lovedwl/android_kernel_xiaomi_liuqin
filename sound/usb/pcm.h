@@ -26,4 +26,12 @@ snd_usb_find_substream_format(struct snd_usb_substream *subs,
 int snd_usb_hw_params(struct snd_usb_substream *subs,
 		      struct snd_pcm_hw_params *hw_params);
 int snd_usb_hw_free(struct snd_usb_substream *subs);
+
+/*
+ * QTI vendor API: configure/release an audio stream on behalf of the ADSP
+ * (USB audio offload).  The format/rate/channels are taken from the substream
+ * fields pcm_format/channels/cur_rate.
+ */
+int snd_usb_enable_audio_stream(struct snd_usb_substream *subs,
+				int datainterval, bool enable);
 #endif /* __USBAUDIO_PCM_H */

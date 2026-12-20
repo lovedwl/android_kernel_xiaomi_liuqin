@@ -94,6 +94,8 @@ static void snd_usb_init_substream(struct snd_usb_stream *as,
 	subs->speed = snd_usb_get_speed(subs->dev);
 	subs->pkt_offset_adj = 0;
 	subs->stream_offset_adj = 0;
+	subs->interface = -1;
+	subs->altset_idx = 0;
 
 	snd_usb_set_pcm_ops(as->pcm, stream);
 
