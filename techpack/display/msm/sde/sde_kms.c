@@ -56,13 +56,25 @@
 #include "sde_vm.h"
 #include "sde_fence.h"
 
-#include <linux/qcom_scm.h>
+#include <linux/firmware/qcom/qcom_scm.h>
 #include <linux/qcom-iommu-util.h>
 #include "soc/qcom/secure_buffer.h"
 #include <linux/qtee_shmbridge.h>
 #ifdef CONFIG_DRM_SDE_VM
 #include <linux/gunyah/gh_irq_lend.h>
 #endif
+
+/*
+ * msm-5.10 vendor SCM call (not present in mainline qcom_scm): provide a weak
+ * fallback so secure-display VMID switching degrades gracefully.
+ */
+int qcom_scm_mem_protect_sd_ctrl(u32 devid, phys_addr_t mem_addr,
+				 u64 mem_size, u32 vmid);
+int __weak qcom_scm_mem_protect_sd_ctrl(u32 devid, phys_addr_t mem_addr,
+					u64 mem_size, u32 vmid)
+{
+	return -EOPNOTSUPP;
+}
 
 #define CREATE_TRACE_POINTS
 #include "sde_trace.h"
@@ -773,7 +785,7 @@ static int _sde_kms_release_shared_buffer(unsigned int mem_addr,
 	pfn_start = mem_addr >> PAGE_SHIFT;
 	pfn_end = (mem_addr + splash_buffer_size) >> PAGE_SHIFT;
 
-	ret = memblock_free(mem_addr, splash_buffer_size);
+	ret = memblock_phys_free(mem_addr, splash_buffer_size);
 	if (ret) {
 		SDE_ERROR("continuous splash memory free failed:%d\n", ret);
 		return ret;
@@ -5189,11 +5201,6 @@ static int sde_kms_hw_init(struct msm_kms *kms)
 	atomic_set(&sde_kms->detach_sec_cb, 0);
 	atomic_set(&sde_kms->detach_all_cb, 0);
 	atomic_set(&sde_kms->irq_vote_count, 0);
-
-	/*
-	 * Support format modifiers for compression etc.
-	 */
-	dev->mode_config.allow_fb_modifiers = true;
 
 	sde_kms->affinity_notify.notify = sde_kms_irq_affinity_notify;
 	sde_kms->affinity_notify.release = sde_kms_irq_affinity_release;

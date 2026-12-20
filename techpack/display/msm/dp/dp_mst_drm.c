@@ -67,9 +67,11 @@ struct dp_drm_mst_fw_helper_ops {
 	bool (*allocate_vcpi)(struct drm_dp_mst_topology_mgr *mgr,
 			      struct drm_dp_mst_port *port,
 			      int pbn, int slots);
-	int (*update_payload_part1)(struct drm_dp_mst_topology_mgr *mgr);
+	int (*update_payload_part1)(struct drm_dp_mst_topology_mgr *mgr,
+			struct drm_dp_mst_port *port);
 	int (*check_act_status)(struct drm_dp_mst_topology_mgr *mgr);
-	int (*update_payload_part2)(struct drm_dp_mst_topology_mgr *mgr);
+	int (*update_payload_part2)(struct drm_dp_mst_topology_mgr *mgr,
+			struct drm_dp_mst_port *port);
 	int (*detect_port_ctx)(
 		struct drm_connector *connector,
 		struct drm_modeset_acquire_ctx *ctx,
@@ -215,24 +217,48 @@ static int dp_mst_detect_port(
 	return status;
 }
 
+static inline struct drm_dp_mst_topology_state *
+dp_mst_get_topology_state(struct drm_dp_mst_topology_mgr *mgr)
+{
+	return to_dp_mst_topology_state(mgr->base.state);
+}
+
+static fixed20_12 dp_mst_get_pbn_div(struct drm_dp_mst_topology_mgr *mgr)
+{
+	int link_rate = drm_dp_bw_code_to_link_rate(mgr->dpcd[DP_MAX_LINK_RATE]);
+	int lane_count = mgr->dpcd[DP_MAX_LANE_COUNT] & DP_MAX_LANE_COUNT_MASK;
+
+	return drm_dp_get_vc_payload_bw(mgr, link_rate, lane_count);
+}
+
+static struct drm_dp_mst_atomic_payload *
+dp_mst_get_payload(struct drm_dp_mst_topology_mgr *mgr,
+		struct drm_dp_mst_port *port)
+{
+	return drm_atomic_get_mst_payload_state(dp_mst_get_topology_state(mgr),
+			port);
+}
+
 static void _dp_mst_get_vcpi_info(
 		struct drm_dp_mst_topology_mgr *mgr,
 		int vcpi, int *start_slot, int *num_slots)
 {
-	int i;
+	struct drm_dp_mst_topology_state *mst_state;
+	struct drm_dp_mst_atomic_payload *payload;
 
 	*start_slot = 0;
 	*num_slots = 0;
 
-	mutex_lock(&mgr->payload_lock);
-	for (i = 0; i < mgr->max_payloads; i++) {
-		if (mgr->payloads[i].vcpi == vcpi) {
-			*start_slot = mgr->payloads[i].start_slot;
-			*num_slots = mgr->payloads[i].num_slots;
-			break;
-		}
+	mst_state = dp_mst_get_topology_state(mgr);
+	list_for_each_entry(payload, &mst_state->payloads, next) {
+		if (payload->delete || payload->vcpi != vcpi)
+			continue;
+
+		*start_slot = payload->vc_start_slot < 0 ?
+				0 : payload->vc_start_slot;
+		*num_slots = payload->time_slots;
+		break;
 	}
-	mutex_unlock(&mgr->payload_lock);
 
 	DP_INFO("vcpi_info. vcpi:%d, start_slot:%d, num_slots:%d\n",
 			vcpi, *start_slot, *num_slots);
@@ -249,7 +275,8 @@ static int dp_mst_calc_pbn_mode(struct dp_display_mode *dp_mode)
 		DSC_BPP(dp_mode->timing.comp_info.dsc_info.config)
 		: dp_mode->timing.bpp;
 
-	pbn = drm_dp_calc_pbn_mode(dp_mode->timing.pixel_clk_khz, bpp, false);
+	/* bpp is passed as .4 fixed point units to the 6.12 helper */
+	pbn = drm_dp_calc_pbn_mode(dp_mode->timing.pixel_clk_khz, bpp << 4);
 	pbn_fp = drm_fixp_from_fraction(pbn, 1);
 
 	DP_DEBUG_V("before overhead pbn:%d, bpp:%d\n", pbn, bpp);
@@ -266,21 +293,182 @@ static int dp_mst_calc_pbn_mode(struct dp_display_mode *dp_mode)
 	return pbn;
 }
 
+static int dp_mst_find_vcpi_slots(struct drm_dp_mst_topology_mgr *mgr, int pbn)
+{
+	fixed20_12 pbn_div = dp_mst_get_pbn_div(mgr);
+	int num_slots;
+
+	if (!pbn_div.full)
+		return -ENOSPC;
+
+	num_slots = DIV_ROUND_UP(dfixed_const(pbn), pbn_div.full);
+
+	/* max. time slots - one slot for MTP header */
+	if (num_slots > 63)
+		return -ENOSPC;
+
+	return num_slots;
+}
+
+static int dp_mst_atomic_find_vcpi_slots(struct drm_atomic_state *state,
+		struct drm_dp_mst_topology_mgr *mgr,
+		struct drm_dp_mst_port *port, int pbn, int pbn_div)
+{
+	struct drm_dp_mst_topology_state *mst_state;
+	int ret;
+
+	mst_state = drm_atomic_get_mst_topology_state(state, mgr);
+	if (IS_ERR(mst_state))
+		return PTR_ERR(mst_state);
+
+	if (pbn_div > 0)
+		mst_state->pbn_div.full = dfixed_const(pbn_div);
+	else
+		mst_state->pbn_div = dp_mst_get_pbn_div(mgr);
+
+	drm_dp_mst_update_slots(mst_state, DP_CAP_ANSI_8B10B);
+
+	ret = drm_dp_atomic_find_time_slots(state, mgr, port, pbn);
+	if (ret < 0)
+		DP_ERR("failed to find time slots. pbn:%d, ret:%d\n", pbn, ret);
+
+	return ret;
+}
+
+static int dp_mst_atomic_release_vcpi_slots(struct drm_atomic_state *state,
+		struct drm_dp_mst_topology_mgr *mgr,
+		struct drm_dp_mst_port *port)
+{
+	return drm_dp_atomic_release_time_slots(state, mgr, port);
+}
+
+static bool dp_mst_allocate_vcpi(struct drm_dp_mst_topology_mgr *mgr,
+		struct drm_dp_mst_port *port, int pbn, int slots)
+{
+	struct drm_dp_mst_atomic_payload *payload;
+
+	if (slots < 0)
+		return false;
+
+	payload = dp_mst_get_payload(mgr, port);
+	if (!payload || !payload->vcpi) {
+		DP_ERR("no payload/vcpi found. slots:%d\n", slots);
+		return false;
+	}
+
+	/*
+	 * A payload kept across a modeset has been released by
+	 * drm_dp_remove_payload_part2(), which dropped its port reference,
+	 * so re-acquire it before re-using the payload.
+	 */
+	if (payload->delete) {
+		drm_dp_mst_get_port_malloc(port);
+		payload->delete = false;
+	}
+
+	return true;
+}
+
+static int dp_mst_update_payload_part1(struct drm_dp_mst_topology_mgr *mgr,
+		struct drm_dp_mst_port *port)
+{
+	struct drm_dp_mst_topology_state *mst_state;
+	struct drm_dp_mst_atomic_payload *payload;
+
+	mst_state = dp_mst_get_topology_state(mgr);
+	payload = drm_atomic_get_mst_payload_state(mst_state, port);
+	if (!payload) {
+		DP_ERR("no payload found for port\n");
+		return -EINVAL;
+	}
+
+	if (payload->delete) {
+		drm_dp_remove_payload_part1(mgr, mst_state, payload);
+		return 0;
+	}
+
+	if (payload->payload_allocation_status ==
+			DRM_DP_MST_PAYLOAD_ALLOCATION_NONE)
+		return drm_dp_add_payload_part1(mgr, mst_state, payload);
+
+	return 0;
+}
+
+static int dp_mst_update_payload_part2(struct drm_dp_mst_topology_mgr *mgr,
+		struct drm_dp_mst_port *port)
+{
+	struct drm_dp_mst_topology_state *mst_state;
+	struct drm_dp_mst_atomic_payload *payload;
+
+	mst_state = dp_mst_get_topology_state(mgr);
+	payload = drm_atomic_get_mst_payload_state(mst_state, port);
+	if (!payload) {
+		DP_ERR("no payload found for port\n");
+		return -EINVAL;
+	}
+
+	if (payload->delete) {
+		if (payload->payload_allocation_status ==
+				DRM_DP_MST_PAYLOAD_ALLOCATION_LOCAL)
+			drm_dp_remove_payload_part2(mgr, mst_state, payload,
+					payload);
+		return 0;
+	}
+
+	if (payload->payload_allocation_status ==
+			DRM_DP_MST_PAYLOAD_ALLOCATION_DFP)
+		return drm_dp_add_payload_part2(mgr, payload);
+
+	return 0;
+}
+
+static void dp_mst_reset_vcpi_slots(struct drm_dp_mst_topology_mgr *mgr,
+		struct drm_dp_mst_port *port)
+{
+	struct drm_dp_mst_atomic_payload *payload;
+
+	payload = dp_mst_get_payload(mgr, port);
+	if (!payload)
+		return;
+
+	payload->delete = true;
+	payload->pbn = 0;
+}
+
+static void dp_mst_deallocate_vcpi(struct drm_dp_mst_topology_mgr *mgr,
+		struct drm_dp_mst_port *port)
+{
+	/*
+	 * The payload and its port reference are released by
+	 * drm_dp_remove_payload_part2().
+	 */
+}
+
+static int dp_mst_get_port_vcpi(struct drm_dp_mst_topology_mgr *mgr,
+		struct drm_dp_mst_port *port)
+{
+	struct drm_dp_mst_atomic_payload *payload;
+
+	payload = dp_mst_get_payload(mgr, port);
+
+	return payload ? payload->vcpi : 0;
+}
+
 static const struct dp_drm_mst_fw_helper_ops drm_dp_mst_fw_helper_ops = {
 	.calc_pbn_mode             = dp_mst_calc_pbn_mode,
-	.find_vcpi_slots           = drm_dp_find_vcpi_slots,
-	.atomic_find_vcpi_slots    = drm_dp_atomic_find_vcpi_slots,
-	.allocate_vcpi             = drm_dp_mst_allocate_vcpi,
-	.update_payload_part1      = drm_dp_update_payload_part1,
+	.find_vcpi_slots           = dp_mst_find_vcpi_slots,
+	.atomic_find_vcpi_slots    = dp_mst_atomic_find_vcpi_slots,
+	.allocate_vcpi             = dp_mst_allocate_vcpi,
+	.update_payload_part1      = dp_mst_update_payload_part1,
 	.check_act_status          = drm_dp_check_act_status,
-	.update_payload_part2      = drm_dp_update_payload_part2,
+	.update_payload_part2      = dp_mst_update_payload_part2,
 	.detect_port_ctx           = dp_mst_detect_port,
 	.get_edid                  = drm_dp_mst_get_edid,
 	.topology_mgr_set_mst      = drm_dp_mst_topology_mgr_set_mst,
 	.get_vcpi_info             = _dp_mst_get_vcpi_info,
-	.atomic_release_vcpi_slots = drm_dp_atomic_release_vcpi_slots,
-	.reset_vcpi_slots          = drm_dp_mst_reset_vcpi_slots,
-	.deallocate_vcpi           = drm_dp_mst_deallocate_vcpi,
+	.atomic_release_vcpi_slots = dp_mst_atomic_release_vcpi_slots,
+	.reset_vcpi_slots          = dp_mst_reset_vcpi_slots,
+	.deallocate_vcpi           = dp_mst_deallocate_vcpi,
 };
 
 /* DP MST Bridge OPs */
@@ -444,7 +632,7 @@ static void _dp_mst_bridge_pre_enable_part1(struct dp_mst_bridge *dp_bridge)
 		to_sde_connector(dp_bridge->connector);
 	struct dp_mst_private *mst = dp_display->dp_mst_prv_info;
 	struct drm_dp_mst_port *port = c_conn->mst_port;
-	bool ret;
+	int ret;
 	int pbn, slots;
 
 	DP_MST_DEBUG_V("enter\n");
@@ -474,10 +662,10 @@ static void _dp_mst_bridge_pre_enable_part1(struct dp_mst_bridge *dp_bridge)
 		return;
 	}
 
-	dp_bridge->vcpi = port->vcpi.vcpi;
+	dp_bridge->vcpi = dp_mst_get_port_vcpi(&mst->mst_mgr, port);
 	dp_bridge->pbn = pbn;
 
-	ret = mst->mst_fw_cbs->update_payload_part1(&mst->mst_mgr);
+	ret = mst->mst_fw_cbs->update_payload_part1(&mst->mst_mgr, port);
 
 	_dp_mst_update_timeslots(mst, dp_bridge);
 }
@@ -485,7 +673,10 @@ static void _dp_mst_bridge_pre_enable_part1(struct dp_mst_bridge *dp_bridge)
 static void _dp_mst_bridge_pre_enable_part2(struct dp_mst_bridge *dp_bridge)
 {
 	struct dp_display *dp_display = dp_bridge->display;
+	struct sde_connector *c_conn =
+		to_sde_connector(dp_bridge->connector);
 	struct dp_mst_private *mst = dp_display->dp_mst_prv_info;
+	struct drm_dp_mst_port *port = c_conn->mst_port;
 
 	DP_MST_DEBUG_V("enter\n");
 	SDE_EVT32_EXTERNAL(SDE_EVTLOG_FUNC_ENTRY, DP_MST_CONN_ID(dp_bridge));
@@ -496,7 +687,7 @@ static void _dp_mst_bridge_pre_enable_part2(struct dp_mst_bridge *dp_bridge)
 
 	mst->mst_fw_cbs->check_act_status(&mst->mst_mgr);
 
-	mst->mst_fw_cbs->update_payload_part2(&mst->mst_mgr);
+	mst->mst_fw_cbs->update_payload_part2(&mst->mst_mgr, port);
 
 	DP_MST_DEBUG("mst bridge [%d] _pre enable part-2 complete\n",
 			dp_bridge->id);
@@ -521,7 +712,7 @@ static void _dp_mst_bridge_pre_disable_part1(struct dp_mst_bridge *dp_bridge)
 
 	mst->mst_fw_cbs->reset_vcpi_slots(&mst->mst_mgr, port);
 
-	mst->mst_fw_cbs->update_payload_part1(&mst->mst_mgr);
+	mst->mst_fw_cbs->update_payload_part1(&mst->mst_mgr, port);
 
 	_dp_mst_update_timeslots(mst, dp_bridge);
 
@@ -550,9 +741,8 @@ static void _dp_mst_bridge_pre_disable_part2(struct dp_mst_bridge *dp_bridge)
 
 	mst->mst_fw_cbs->check_act_status(&mst->mst_mgr);
 
-	mst->mst_fw_cbs->update_payload_part2(&mst->mst_mgr);
+	mst->mst_fw_cbs->update_payload_part2(&mst->mst_mgr, port);
 
-	port->vcpi.vcpi = dp_bridge->vcpi;
 	mst->mst_fw_cbs->deallocate_vcpi(&mst->mst_mgr, port);
 
 	dp_bridge->vcpi = 0;
@@ -1299,6 +1489,9 @@ mode_set:
 	}
 
 end:
+	if (!rc)
+		rc = drm_dp_mst_atomic_check(state);
+
 	DP_MST_DEBUG("mst connector:%d atomic check ret %d\n",
 			connector->base.id, rc);
 	SDE_EVT32_EXTERNAL(SDE_EVTLOG_FUNC_EXIT, connector->base.id, rc);
@@ -1770,6 +1963,7 @@ static void dp_mst_display_hpd_irq(void *dp_display)
 	struct dp_display *dp = dp_display;
 	struct dp_mst_private *mst = dp->dp_mst_prv_info;
 	u8 esi[14];
+	u8 ack[4] = { 0 };
 	unsigned int esi_res = DP_SINK_COUNT_ESI + 1;
 	bool handled;
 
@@ -1788,17 +1982,20 @@ static void dp_mst_display_hpd_irq(void *dp_display)
 	DP_MST_DEBUG("mst irq: esi1[0x%x] esi2[0x%x] esi3[%x]\n",
 			esi[1], esi[2], esi[3]);
 
-	rc = drm_dp_mst_hpd_irq(&mst->mst_mgr, esi, &handled);
+	rc = drm_dp_mst_hpd_irq_handle_event(&mst->mst_mgr, esi, ack,
+			&handled);
 
 	/* ack the request */
 	if (handled) {
-		rc = drm_dp_dpcd_write(mst->caps.drm_aux, esi_res, &esi[1], 3);
+		rc = drm_dp_dpcd_write(mst->caps.drm_aux, esi_res, &ack[1], 3);
 
 		if (esi[1] & DP_UP_REQ_MSG_RDY)
 			dp_mst_clear_edid_cache(dp);
 
 		if (rc != 3)
 			DP_ERR("dpcd esi_res failed. rlen=%d\n", rc);
+
+		drm_dp_mst_hpd_irq_send_new_request(&mst->mst_mgr);
 	}
 
 	DP_MST_DEBUG("mst display hpd_irq handled:%d rc:%d\n", handled, rc);
@@ -1874,19 +2071,11 @@ int dp_mst_init(struct dp_display *dp_display)
 	mutex_init(&dp_mst.mst_lock);
 	mutex_init(&dp_mst.edid_lock);
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
-	ret = drm_dp_mst_topology_mgr_init(&dp_mst.mst_mgr, dev,
-					dp_mst.caps.drm_aux,
-					dp_mst.caps.max_dpcd_transaction_bytes,
-					dp_mst.caps.max_streams_supported,
-					4, DP_MAX_LINK_CLK_KHZ, conn_base_id);
-#else
 	ret = drm_dp_mst_topology_mgr_init(&dp_mst.mst_mgr, dev,
 					dp_mst.caps.drm_aux,
 					dp_mst.caps.max_dpcd_transaction_bytes,
 					dp_mst.caps.max_streams_supported,
 					conn_base_id);
-#endif
 	if (ret) {
 		DP_ERR("dp drm mst topology manager init failed\n");
 		goto error;

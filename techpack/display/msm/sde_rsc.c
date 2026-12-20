@@ -25,6 +25,20 @@
 #include "sde_dbg.h"
 #include "sde_trace.h"
 
+/*
+ * msm-5.10 rpmh helpers removed from mainline: keep local no-op stubs.
+ * Mode solver voting is handled by mainline rpmh-rsc itself.
+ */
+static inline int rpmh_mode_solver_set(const struct device *dev, bool enable)
+{
+	return 0;
+}
+
+static inline int rpmh_write_sleep_and_wake(const struct device *dev)
+{
+	return 0;
+}
+
 #define SDE_RSC_DRV_DBG_NAME		"sde_rsc_drv"
 #define SDE_RSC_WRAPPER_DBG_NAME	"sde_rsc_wrapper"
 
@@ -1847,12 +1861,11 @@ rsc_alloc_fail:
 	return ret;
 }
 
-static int sde_rsc_remove(struct platform_device *pdev)
+static void sde_rsc_remove(struct platform_device *pdev)
 {
 	struct sde_rsc_priv *rsc = platform_get_drvdata(pdev);
 
 	sde_rsc_deinit(pdev, rsc);
-	return 0;
 }
 
 static int sde_rsc_rpmh_probe(struct platform_device *pdev)
@@ -1873,14 +1886,12 @@ static int sde_rsc_rpmh_probe(struct platform_device *pdev)
 	return 0;
 }
 
-int sde_rsc_rpmh_remove(struct platform_device *pdev)
+void sde_rsc_rpmh_remove(struct platform_device *pdev)
 {
 	int i;
 
 	for (i = 0; i < MAX_RSC_COUNT; i++)
 		rpmh_dev[i] = NULL;
-
-	return 0;
 }
 
 static const struct of_device_id dt_match[] = {

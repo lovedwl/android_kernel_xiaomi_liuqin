@@ -17,7 +17,6 @@
  * this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include <linux/qcom-dma-mapping.h>
 #include <linux/spinlock.h>
 #include <linux/shmem_fs.h>
 #include <linux/dma-buf.h>
@@ -223,8 +222,8 @@ int msm_gem_mmap_obj(struct drm_gem_object *obj,
 {
 	struct msm_gem_object *msm_obj = to_msm_bo(obj);
 
-	vma->vm_flags &= ~VM_PFNMAP;
-	vma->vm_flags |= VM_MIXEDMAP;
+	vm_flags_clear(vma, VM_PFNMAP);
+	vm_flags_set(vma, VM_MIXEDMAP);
 
 	if (msm_obj->flags & MSM_BO_WC) {
 		vma->vm_page_prot = pgprot_writecombine(vm_get_page_prot(vma->vm_flags));
@@ -802,7 +801,7 @@ static void msm_gem_vunmap_locked(struct drm_gem_object *obj)
 {
 	struct msm_gem_object *msm_obj = to_msm_bo(obj);
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
-	struct iosys_map map = DMA_BUF_MAP_INIT_VADDR(msm_obj->vaddr);
+	struct iosys_map map = IOSYS_MAP_INIT_VADDR(msm_obj->vaddr);
 #endif
 
 	WARN_ON(!mutex_is_locked(&msm_obj->lock));
@@ -871,7 +870,7 @@ void msm_gem_free_object(struct drm_gem_object *obj)
 	struct drm_device *dev = obj->dev;
 	struct msm_drm_private *priv = dev->dev_private;
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
-	struct iosys_map map = DMA_BUF_MAP_INIT_VADDR(msm_obj->vaddr);
+	struct iosys_map map = IOSYS_MAP_INIT_VADDR(msm_obj->vaddr);
 #endif
 
 	/* object should not be on active list: */

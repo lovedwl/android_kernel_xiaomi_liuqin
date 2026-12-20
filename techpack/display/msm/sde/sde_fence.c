@@ -273,7 +273,7 @@ static int _arm_output_hw_fence(struct sde_hw_ctl *hw_ctl, u32 line_count, u32 d
 	}
 
 	ipcc_out_signal = data->ipcc_out_signal_pp[data->ipcc_out_signal_pp_idx];
-	data->ipcc_out_signal_pp_idx = (++data->ipcc_out_signal_pp_idx %
+	data->ipcc_out_signal_pp_idx = ((data->ipcc_out_signal_pp_idx + 1) %
 		MAX_SDE_HFENCE_OUT_SIGNAL_PING_PONG);
 
 	SDE_DEBUG("out-fence ctl_id:%d out_signal:%d hw_fence_client:%s\n",
