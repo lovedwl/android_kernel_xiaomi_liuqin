@@ -17,6 +17,7 @@
 #include <linux/qcom-iommu-util.h>
 #include <linux/regulator/consumer.h>
 #include <linux/slab.h>
+#include <linux/vmalloc.h>
 #include <linux/soc/qcom/llcc-qcom.h>
 #include <linux/sysfs.h>
 #include <linux/mailbox/qmp.h>
@@ -1469,8 +1470,8 @@ struct kgsl_memdesc *reserve_gmu_kernel_block(struct a6xx_gmu_device *gmu,
 		IOMMU_READ | IOMMU_WRITE | IOMMU_PRIV);
 	if (ret) {
 		dev_err(&gmu->pdev->dev,
-			"Unable to map GMU kernel block: addr:0x%08x size:0x%x :%d\n",
-			addr, md->size, ret);
+			"Unable to map GMU kernel block: addr:0x%08llx size:0x%llx :%d\n",
+			(unsigned long long)addr, (unsigned long long)md->size, ret);
 		kgsl_sharedmem_free(md);
 		memset(md, 0, sizeof(*md));
 		return ERR_PTR(-ENOMEM);
@@ -1507,8 +1508,8 @@ struct kgsl_memdesc *reserve_gmu_kernel_block_fixed(struct a6xx_gmu_device *gmu,
 
 	if ((vma->next_va + md->size) > (vma->start + vma->size)) {
 		dev_err(&gmu->pdev->dev,
-			"GMU mapping too big. available: %d required: %d\n",
-			vma->next_va - vma->start, md->size);
+			"GMU mapping too big. available: %llu required: %llu\n",
+			(unsigned long long)(vma->next_va - vma->start), (unsigned long long)md->size);
 			md =  ERR_PTR(-ENOMEM);
 			goto done;
 	}
@@ -1516,8 +1517,8 @@ struct kgsl_memdesc *reserve_gmu_kernel_block_fixed(struct a6xx_gmu_device *gmu,
 	ret = gmu_core_map_memdesc(gmu->domain, md, addr, attrs);
 	if (ret) {
 		dev_err(&gmu->pdev->dev,
-			"Unable to map GMU kernel block: addr:0x%08x size:0x%x :%d\n",
-			addr, md->size, ret);
+			"Unable to map GMU kernel block: addr:0x%08llx size:0x%llx :%d\n",
+			(unsigned long long)addr, (unsigned long long)md->size, ret);
 		md =  ERR_PTR(-ENOMEM);
 		goto done;
 
@@ -2848,7 +2849,8 @@ int a6xx_gmu_probe(struct kgsl_device *device,
 	gmu->log_group_mask = 0x3;
 
 	/* GMU sysfs nodes setup */
-	(void) kobject_init_and_add(&gmu->log_kobj, &log_kobj_type, &dev->kobj, "log");
+	if (kobject_init_and_add(&gmu->log_kobj, &log_kobj_type, &dev->kobj, "log"))
+		dev_warn(dev, "Couldn't create GMU log sysfs entry\n");
 
 	of_property_read_u32(gmu->pdev->dev.of_node, "qcom,gmu-perf-ddr-bw",
 		&gmu->perf_ddr_bw);
@@ -3667,10 +3669,9 @@ static int a6xx_gmu_probe_dev(struct platform_device *pdev)
 	return component_add(&pdev->dev, &a6xx_gmu_component_ops);
 }
 
-static int a6xx_gmu_remove_dev(struct platform_device *pdev)
+static void a6xx_gmu_remove_dev(struct platform_device *pdev)
 {
 	component_del(&pdev->dev, &a6xx_gmu_component_ops);
-	return 0;
 }
 
 static const struct of_device_id a6xx_gmu_match_table[] = {
@@ -3680,7 +3681,7 @@ static const struct of_device_id a6xx_gmu_match_table[] = {
 
 struct platform_driver a6xx_gmu_driver = {
 	.probe = a6xx_gmu_probe_dev,
-	.remove = a6xx_gmu_remove_dev,
+	.remove_new = a6xx_gmu_remove_dev,
 	.driver = {
 		.name = "adreno-a6xx-gmu",
 		.of_match_table = a6xx_gmu_match_table,

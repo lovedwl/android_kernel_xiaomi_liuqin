@@ -8,6 +8,7 @@
 #include <linux/of_platform.h>
 #include <linux/highmem.h>
 #include <linux/slab.h>
+#include <linux/vmalloc.h>
 #include <linux/random.h>
 #include <linux/shmem_fs.h>
 #include <linux/sched/signal.h>
@@ -998,7 +999,7 @@ void kgsl_get_memory_usage(char *name, size_t name_size, uint64_t memflags)
 	for (i = 0; memtype_attrs[i]; i++) {
 		memtype = container_of(memtype_attrs[i], struct kgsl_memtype, attr);
 		if (memtype->type == type) {
-			strlcpy(name, memtype->attr.name, name_size);
+			strscpy(name, memtype->attr.name, name_size);
 			return;
 		}
 	}
@@ -1144,7 +1145,7 @@ static void _kgsl_free_pages(struct kgsl_memdesc *memdesc, unsigned int pcount)
 }
 #endif
 
-static void kgsl_free_pages_from_sgt(struct kgsl_memdesc *memdesc)
+static void __maybe_unused kgsl_free_pages_from_sgt(struct kgsl_memdesc *memdesc)
 {
 	int i;
 	struct scatterlist *sg;

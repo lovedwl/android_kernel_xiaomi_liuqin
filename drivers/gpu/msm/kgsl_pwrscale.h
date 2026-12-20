@@ -43,6 +43,10 @@ struct kgsl_power_stats {
  * @ctxt_aware_target_pwrlevel - pwrlevel to jump on in case of ctxt aware
  * power level jump
  */
+#ifndef DEVFREQ_NAME_LEN
+#define DEVFREQ_NAME_LEN 16
+#endif
+
 struct kgsl_pwrscale {
 	struct devfreq *devfreqptr;
 	struct msm_adreno_extended_profile gpu_profile;

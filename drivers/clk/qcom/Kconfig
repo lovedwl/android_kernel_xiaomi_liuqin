@@ -1288,3 +1288,11 @@ config SM_VIDEOCC_8450
 	  Say Y if you want to support video devices and functionality such as
 	  video encode/decode.
 endif
+
+
+config QCOM_CLK_COMPAT_STUBS
+	bool "Vendor qcom clk helper stubs (6.12 port)"
+	default y
+	help
+	  No-op stubs for the vendor clk debug/retention helpers used by the
+	  ported kgsl driver.

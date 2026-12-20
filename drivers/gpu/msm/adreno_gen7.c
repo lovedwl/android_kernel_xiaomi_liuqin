@@ -11,6 +11,7 @@
 #include <linux/regulator/consumer.h>
 #include <linux/soc/qcom/llcc-qcom.h>
 
+#include <soc/qcom/of_common.h>
 #include "adreno.h"
 #include "adreno_gen7.h"
 #include "adreno_gen7_hwsched.h"
@@ -975,8 +976,8 @@ static void gen7_err_callback(struct adreno_device *adreno_dev, int bit)
 		kgsl_regread(device, GEN7_RBBM_SECVID_TSB_STATUS_HI, &hi);
 
 		dev_crit_ratelimited(dev, "TSB: Write error interrupt: Address: 0x%llx MID: %d\n",
-			FIELD_GET(GENMASK(16, 0), hi) << 32 | lo,
-			FIELD_GET(GENMASK(31, 23), hi));
+			(unsigned long long)(FIELD_GET(GENMASK(16, 0), hi) << 32 | lo),
+			(int)FIELD_GET(GENMASK(31, 23), hi));
 		break;
 		}
 	default:

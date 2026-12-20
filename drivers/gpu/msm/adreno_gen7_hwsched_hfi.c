@@ -2017,8 +2017,8 @@ static int add_gmu_waiter(struct adreno_device *adreno_dev,
 
 	if (ret)
 		dev_err_ratelimited(device->dev,
-			"Failed to add GMU as waiter ret:%d fence ctx:%ld ts:%ld\n",
-			ret, fence->context, fence->seqno);
+			"Failed to add GMU as waiter ret:%d fence ctx:%lld ts:%lld\n",
+			ret, (long long)fence->context, (long long)fence->seqno);
 
 	return ret;
 }

@@ -31,6 +31,8 @@
  * if the IOMMU page table format is equivalent.
  */
 #define IOMMU_PRIV	(1 << 5)
+#define IOMMU_SYS_CACHE		(1 << 6)	/* vendor: cached in system cache */
+#define IOMMU_SYS_CACHE_NWA	(1 << 7)	/* vendor: system cache, no write-alloc */
 
 struct iommu_ops;
 struct iommu_group;
