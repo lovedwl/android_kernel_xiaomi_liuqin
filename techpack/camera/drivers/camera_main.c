@@ -50,6 +50,8 @@
 #include "cam_tfe_csid530.h"
 #include "cam_top_tpg_v1.h"
 
+MODULE_IMPORT_NS(DMA_BUF);
+
 struct camera_submodule_component {
 	int (*init)(void);
 	void (*exit)(void);

@@ -4,6 +4,7 @@
  */
 
 
+#include <soc/qcom/of_common.h>
 #include <linux/ratelimit.h>
 #include <linux/slab.h>
 
