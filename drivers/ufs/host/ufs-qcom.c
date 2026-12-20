@@ -923,11 +923,13 @@ static void ufs_qcom_set_caps(struct ufs_hba *hba)
  * @on: If true, enable clocks else disable them.
  * @status: PRE_CHANGE or POST_CHANGE notify
  *
- * There are certain clocks which comes from the PHY so it needs
- * to be managed together along with controller clocks which also
- * provides a better power saving. Hence keep phy_power_off/on calls
- * in ufs_qcom_setup_clocks, so that PHY's regulators & clks can be
- * turned on/off along with UFS's clocks.
+ * Note: the PHY is deliberately NOT power-cycled here. On SM8475 the QMP UFS
+ * PHY's power_on() re-programs every PHY register, which resets the PA layer;
+ * doing that on each clock-gating wake makes the PA report LINERESET right
+ * when the link comes out of Hibern8, and the resulting error-handler cycle
+ * (abort in-flight requests, restore power mode, host reset) eventually
+ * leaves the controller wedged (HIBER_EXIT completion timeout).
+ * Keep the PHY powered from ufs_qcom_power_up_sequence() until exit.
  *
  * Return: 0 on success, non-zero on failure.
  */
@@ -935,8 +937,6 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
 				 enum ufs_notify_change_status status)
 {
 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-	struct phy *phy;
-	int err;
 
 	/*
 	 * In case ufs_qcom_init() is not yet done, simply ignore.
@@ -945,8 +945,6 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
 	 */
 	if (!host)
 		return 0;
-
-	phy = host->generic_phy;
 
 	switch (status) {
 	case PRE_CHANGE:
@@ -957,22 +955,10 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
 				/* disable device ref_clk */
 				ufs_qcom_dev_ref_clk_ctrl(host, false);
 			}
-
-			err = phy_power_off(phy);
-			if (err) {
-				dev_err(hba->dev, "phy power off failed, ret=%d\n", err);
-				return err;
-			}
 		}
 		break;
 	case POST_CHANGE:
 		if (on) {
-			err = phy_power_on(phy);
-			if (err) {
-				dev_err(hba->dev, "phy power on failed, ret = %d\n", err);
-				return err;
-			}
-
 			/* enable the device ref clock for HS mode*/
 			if (ufshcd_is_hs_mode(&hba->pwr_info))
 				ufs_qcom_dev_ref_clk_ctrl(host, true);
