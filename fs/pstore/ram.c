@@ -733,9 +733,11 @@ static int ramoops_probe(struct platform_device *pdev)
 
 	/*
 	 * Only a single ramoops area allowed at a time, so fail extra
-	 * probes.
+	 * probes (check cxt->size, not only max_dump_cnt, so console/pmsg-only
+	 * instances also reject duplicate DT nodes such as ABL entry.15's
+	 * ramoops@0xa7000000).
 	 */
-	if (cxt->max_dump_cnt) {
+	if (cxt->size) {
 		pr_err("already initialized\n");
 		goto fail_out;
 	}
