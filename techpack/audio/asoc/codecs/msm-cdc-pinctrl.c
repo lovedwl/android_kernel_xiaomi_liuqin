@@ -15,6 +15,12 @@
 #include <linux/of_gpio.h>
 #include <linux/of_platform.h>
 #include <linux/pinctrl/qcom-pinctrl.h>
+
+/* weak fallback: vendor pinctrl-msm export not available in mainline */
+int __weak msm_gpio_mpm_wake_set(unsigned int gpio, bool enable)
+{
+	return -EOPNOTSUPP;
+}
 #include <linux/pinctrl/consumer.h>
 #include <asoc/msm-cdc-pinctrl.h>
 #include <linux/version.h>

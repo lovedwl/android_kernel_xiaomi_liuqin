@@ -14,7 +14,23 @@
 #include <sound/core.h>
 #include <sound/pcm.h>
 #include <sound/soc.h>
-#include <msm_ext_display.h>
+#include <linux/soc/qcom/msm_ext_display.h>
+
+/*
+ * msm_ext_display provider module is not ported yet: weak fallbacks so the
+ * HDMI audio codec still links (no external-display audio routing).
+ */
+int __weak msm_ext_disp_register_audio_codec(struct platform_device *pdev,
+		struct msm_ext_disp_audio_codec_ops *ops)
+{
+	return -EOPNOTSUPP;
+}
+
+int __weak msm_ext_disp_select_audio_codec(struct platform_device *pdev,
+		struct msm_ext_disp_codec_id *codec)
+{
+	return -EOPNOTSUPP;
+}
 
 #define DRV_NAME "HDMI_codec"
 #define HDMI_CODEC_PAGE_SIZE 4096
