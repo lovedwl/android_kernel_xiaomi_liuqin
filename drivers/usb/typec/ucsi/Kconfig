@@ -69,6 +69,22 @@ config UCSI_PMIC_GLINK
 	  To compile the driver as a module, choose M here: the module will be
 	  called ucsi_glink.
 
+config UCSI_QTI_GLINK
+	tristate "UCSI Interface Driver for QTI PMIC"
+	depends on QCOM_PMIC_GLINK
+	depends on !UCSI_PMIC_GLINK
+	help
+	  This driver enables UCSI support on Qualcomm Technologies, Inc.
+	  platforms that expose UCSI interface to communicate with PPM which is
+	  charger firmware running on the remote subsystem (e.g. DSP) over PMIC
+	  Glink.  It is the vendor (QTI) flavour of the PMIC Glink UCSI
+	  interface driver, which additionally provides the
+	  register_ucsi_glink_notifier() connector status notification chain
+	  used by the USB Type-C redriver / audio switch drivers.
+
+	  To compile the driver as a module, choose M here: the module will be
+	  called ucsi_glink.
+
 config CROS_EC_UCSI
 	tristate "UCSI Driver for ChromeOS EC"
 	depends on MFD_CROS_EC_DEV

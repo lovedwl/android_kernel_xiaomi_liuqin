@@ -12,6 +12,8 @@
 #include <linux/usb/typec_mux.h>
 #include <linux/gpio/consumer.h>
 #include <linux/soc/qcom/pmic_glink.h>
+#include <linux/notifier.h>
+#include <linux/usb/ucsi_glink.h>
 #include "ucsi.h"
 
 #define PMIC_GLINK_MAX_PORTS		3
@@ -74,6 +76,68 @@ struct pmic_glink_ucsi {
 
 	u8 read_buf[UCSI_BUF_SIZE];
 };
+
+#if IS_ENABLED(CONFIG_UCSI_QTI_GLINK)
+static RAW_NOTIFIER_HEAD(ucsi_glink_notifier);
+
+int register_ucsi_glink_notifier(struct notifier_block *nb)
+{
+	return raw_notifier_chain_register(&ucsi_glink_notifier, nb);
+}
+EXPORT_SYMBOL(register_ucsi_glink_notifier);
+
+int unregister_ucsi_glink_notifier(struct notifier_block *nb)
+{
+	return raw_notifier_chain_unregister(&ucsi_glink_notifier, nb);
+}
+EXPORT_SYMBOL(unregister_ucsi_glink_notifier);
+
+/*
+ * Vendor extension: forward the connector status to the (vendor) USB Type-C
+ * accessory notifier chain, as the QTI UCSI glink driver does.  Used by the
+ * SSUSB redriver and the fsa4480 audio switch drivers.
+ */
+static void ucsi_glink_notify_constat(struct ucsi_connector *con)
+{
+	struct ucsi_glink_constat_info info = { };
+	u8 conn_partner_type, conn_partner_flag;
+
+	info.partner_change = con->status.change & UCSI_CONSTAT_PARTNER_CHANGE;
+	info.connect = con->status.flags & UCSI_CONSTAT_CONNECTED;
+
+	conn_partner_type = UCSI_CONSTAT_PARTNER_TYPE(con->status.flags);
+	switch (conn_partner_type) {
+	case UCSI_CONSTAT_PARTNER_TYPE_AUDIO:
+		info.acc = TYPEC_ACCESSORY_AUDIO;
+		break;
+	case UCSI_CONSTAT_PARTNER_TYPE_DEBUG:
+		info.acc = TYPEC_ACCESSORY_DEBUG;
+		break;
+	case UCSI_CONSTAT_PARTNER_TYPE_UFP:
+	case UCSI_CONSTAT_PARTNER_TYPE_CABLE:
+	case UCSI_CONSTAT_PARTNER_TYPE_CABLE_AND_UFP:
+	case UCSI_CONSTAT_PARTNER_TYPE_DFP:
+		info.partner_usb = true;
+		fallthrough;
+	default:
+		info.acc = TYPEC_ACCESSORY_NONE;
+		break;
+	}
+
+	conn_partner_flag = UCSI_CONSTAT_PARTNER_FLAGS(con->status.flags);
+	if (conn_partner_flag & UCSI_CONSTAT_PARTNER_FLAG_USB)
+		info.partner_usb = true;
+
+	if (conn_partner_flag & UCSI_CONSTAT_PARTNER_FLAG_ALT_MODE)
+		info.partner_alternate_mode = true;
+
+	raw_notifier_call_chain(&ucsi_glink_notifier, 0, &info);
+}
+#else
+static void ucsi_glink_notify_constat(struct ucsi_connector *con)
+{
+}
+#endif
 
 static int pmic_glink_ucsi_read(struct ucsi *__ucsi, unsigned int offset,
 				void *val, size_t val_len)
@@ -184,6 +248,8 @@ static void pmic_glink_ucsi_connector_status(struct ucsi_connector *con)
 {
 	struct pmic_glink_ucsi *ucsi = ucsi_get_drvdata(con->ucsi);
 	int orientation;
+
+	ucsi_glink_notify_constat(con);
 
 	if (con->num > PMIC_GLINK_MAX_PORTS ||
 	    !ucsi->port_orientation[con->num - 1])

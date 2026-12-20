@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+menu "USB3 linear redriver"
+
+config USB_REDRIVER_CORE
+	tristate "USB super speed (plus) redriver core support"
+	depends on OF
+	help
+	  USB super speed (plus) redriver chip used to improve
+	  USB signal which have long path (USB connector <-->
+	  FPC cable <---> USB PHY).
+
+	  This is the redriver core framework: chip drivers register
+	  with it and upper layers (dwc3) bind to a chip through
+	  usb_get_redriver_by_phandle().
+
+endmenu

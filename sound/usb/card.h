@@ -164,6 +164,16 @@ struct snd_usb_substream {
 	int endpoint;	/* assigned endpoint */
 	const struct audioformat *cur_audiofmt;	/* current audioformat pointer (for hw_params callback) */
 	struct snd_usb_power_domain *str_pd;	/* UAC3 Power Domain for streaming path */
+	/*
+	 * QTI vendor additions used by the USB audio QMI offload service
+	 * (snd-usb-audio-qmi): the interface/alt-setting and the format that
+	 * have been programmed on behalf of the remote (ADSP) entity.
+	 */
+	int interface;				/* current interface */
+	unsigned int altset_idx;		/* USB data format: index of alternate setting */
+	snd_pcm_format_t pcm_format;		/* current audio format */
+	unsigned int channels;			/* current number of channels */
+	unsigned int cur_rate;			/* current rate */
 	unsigned int channels_max;	/* max channels in the all audiofmts */
 	unsigned int txfr_quirk:1;	/* allow sub-frame alignment */
 	unsigned int tx_length_quirk:1;	/* add length specifier to transfers */
@@ -229,4 +239,13 @@ snd_usb_find_suppported_substream(int card_idx, struct snd_pcm_hw_params *params
 
 int snd_usb_register_platform_ops(struct snd_usb_platform_ops *ops);
 int snd_usb_unregister_platform_ops(void);
+
+/*
+ * QTI vendor API: look up a substream by ALSA card/dev/direction and (re)set
+ * the chip's disconnect callback.  Used by snd-usb-audio-qmi.
+ */
+struct snd_usb_substream *find_snd_usb_substream(unsigned int card_num,
+		unsigned int pcm_idx, unsigned int direction,
+		struct snd_usb_audio **uchip,
+		void (*disconnect_cb)(struct snd_usb_audio *chip));
 #endif /* __USBAUDIO_CARD_H */

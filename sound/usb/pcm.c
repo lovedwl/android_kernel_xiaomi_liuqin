@@ -626,6 +626,201 @@ int snd_usb_hw_free(struct snd_usb_substream *subs)
 EXPORT_SYMBOL_GPL(snd_usb_hw_free);
 
 /*
+ * QTI vendor: USB audio offload (snd-usb-audio-qmi) helpers.
+ *
+ * The remote (ADSP) entity asks for a stream to be enabled/disabled using a
+ * format, rate, channel count and (optionally) a service interval.  There is
+ * no ALSA hw_params/trigger involved: this code only selects the alternate
+ * setting, opens the endpoints and programs pitch/sample rate.  No URBs are
+ * queued - the xHCI transfer rings are handed over to the remote entity.
+ */
+static void qmi_hw_params_set(struct snd_pcm_hw_params *p,
+			      snd_pcm_format_t format, unsigned int rate,
+			      unsigned int channels)
+{
+	struct snd_interval *it;
+
+	snd_mask_none(hw_param_mask(p, SNDRV_PCM_HW_PARAM_FORMAT));
+	snd_mask_set_format(hw_param_mask(p, SNDRV_PCM_HW_PARAM_FORMAT),
+			    format);
+	it = hw_param_interval(p, SNDRV_PCM_HW_PARAM_RATE);
+	it->min = it->max = rate;
+	it = hw_param_interval(p, SNDRV_PCM_HW_PARAM_CHANNELS);
+	it->min = it->max = channels;
+	it = hw_param_interval(p, SNDRV_PCM_HW_PARAM_PERIOD_SIZE);
+	it->min = it->max = 480;
+	it = hw_param_interval(p, SNDRV_PCM_HW_PARAM_PERIODS);
+	it->min = it->max = 2;
+}
+
+static const struct audioformat *
+find_format_by_si(struct snd_usb_substream *subs, snd_pcm_format_t format,
+		  unsigned int rate, unsigned int channels,
+		  unsigned int datainterval)
+{
+	const struct audioformat *fp;
+
+	list_for_each_entry(fp, &subs->fmt_list, list) {
+		if (datainterval != fp->datainterval)
+			continue;
+		if (!(fp->formats & pcm_format_to_bits(format)))
+			continue;
+		if (fp->channels != channels)
+			continue;
+		if (rate < fp->rate_min || rate > fp->rate_max)
+			continue;
+		if (!(fp->rates & SNDRV_PCM_RATE_CONTINUOUS)) {
+			unsigned int i;
+
+			for (i = 0; i < fp->nr_rates; i++)
+				if (fp->rate_table[i] == rate)
+					break;
+			if (i >= fp->nr_rates)
+				continue;
+		}
+		return fp;
+	}
+
+	return NULL;
+}
+
+int snd_usb_enable_audio_stream(struct snd_usb_substream *subs,
+				int datainterval, bool enable)
+{
+	struct snd_usb_audio *chip = subs->stream->chip;
+	const struct audioformat *fmt;
+	const struct audioformat *sync_fmt;
+	struct snd_pcm_hw_params hw_params;
+	bool fixed_rate, sync_fixed_rate;
+	int ret;
+
+	if (!enable) {
+		mutex_lock(&chip->mutex);
+		if (subs->data_endpoint) {
+			snd_usb_endpoint_close(chip, subs->data_endpoint);
+			subs->data_endpoint = NULL;
+		}
+		if (subs->sync_endpoint) {
+			snd_usb_endpoint_close(chip, subs->sync_endpoint);
+			subs->sync_endpoint = NULL;
+		}
+		subs->cur_audiofmt = NULL;
+		subs->interface = -1;
+		subs->altset_idx = 0;
+		mutex_unlock(&chip->mutex);
+
+		snd_usb_autosuspend(chip);
+		return 0;
+	}
+
+	ret = snd_usb_autoresume(chip);
+	if (ret < 0)
+		return ret;
+
+	ret = snd_usb_lock_shutdown(chip);
+	if (ret < 0)
+		goto suspend;
+
+	ret = snd_usb_pcm_change_state(subs, UAC3_PD_STATE_D0);
+	if (ret < 0)
+		goto unlock;
+
+	memset(&hw_params, 0, sizeof(hw_params));
+	qmi_hw_params_set(&hw_params, subs->pcm_format, subs->cur_rate,
+			  subs->channels);
+
+	fixed_rate = snd_usb_pcm_has_fixed_rate(subs);
+	if (datainterval != -EINVAL)
+		fmt = find_format_by_si(subs, subs->pcm_format, subs->cur_rate,
+					subs->channels, datainterval);
+	else
+		fmt = find_format(&subs->fmt_list, subs->pcm_format,
+				  subs->cur_rate, subs->channels, true, subs);
+	if (!fmt) {
+		usb_audio_dbg(chip,
+			      "cannot find format: format=%s, rate=%d, channels=%d, si=%d\n",
+			      snd_pcm_format_name(subs->pcm_format),
+			      subs->cur_rate, subs->channels, datainterval);
+		ret = -EINVAL;
+		goto unlock;
+	}
+
+	if (fmt->implicit_fb) {
+		sync_fmt = snd_usb_find_implicit_fb_sync_format(chip, fmt,
+								&hw_params,
+								!subs->direction,
+								&sync_fixed_rate);
+		if (!sync_fmt) {
+			ret = -EINVAL;
+			goto unlock;
+		}
+	} else {
+		sync_fmt = fmt;
+		sync_fixed_rate = fixed_rate;
+	}
+
+	if (subs->data_endpoint) {
+		if (snd_usb_endpoint_compatible(chip, subs->data_endpoint,
+						fmt, &hw_params)) {
+			ret = 0;
+			goto unlock;
+		}
+		close_endpoints(chip, subs);
+	}
+
+	subs->data_endpoint = snd_usb_endpoint_open(chip, fmt, &hw_params,
+						    false, fixed_rate);
+	if (!subs->data_endpoint) {
+		ret = -EINVAL;
+		goto unlock;
+	}
+
+	if (fmt->sync_ep) {
+		subs->sync_endpoint = snd_usb_endpoint_open(chip, sync_fmt,
+							    &hw_params,
+							    fmt == sync_fmt,
+							    sync_fixed_rate);
+		if (!subs->sync_endpoint) {
+			ret = -EINVAL;
+			goto close_eps;
+		}
+		snd_usb_endpoint_set_sync(chip, subs->data_endpoint,
+					  subs->sync_endpoint);
+	}
+
+	mutex_lock(&chip->mutex);
+	subs->cur_audiofmt = fmt;
+	subs->interface = fmt->iface;
+	subs->altset_idx = fmt->altset_idx;
+	mutex_unlock(&chip->mutex);
+
+	if (subs->sync_endpoint) {
+		ret = snd_usb_endpoint_prepare(chip, subs->sync_endpoint);
+		if (ret < 0)
+			goto close_eps;
+	}
+
+	ret = snd_usb_endpoint_prepare(chip, subs->data_endpoint);
+	if (ret < 0)
+		goto close_eps;
+	if (ret > 0)
+		snd_usb_set_format_quirk(subs, subs->cur_audiofmt);
+	ret = 0;
+	goto unlock;
+
+close_eps:
+	close_endpoints(chip, subs);
+	subs->cur_audiofmt = NULL;
+unlock:
+	snd_usb_unlock_shutdown(chip);
+suspend:
+	if (ret < 0)
+		snd_usb_autosuspend(chip);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(snd_usb_enable_audio_stream);
+
+/*
  * hw_free callback
  *
  * reset the audio format and release the buffer
