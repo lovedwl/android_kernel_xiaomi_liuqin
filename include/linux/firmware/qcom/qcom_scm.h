@@ -60,6 +60,9 @@ enum qcom_scm_ice_cipher {
 #define QCOM_SCM_PERM_RWX (QCOM_SCM_PERM_RW | QCOM_SCM_PERM_EXEC)
 
 bool qcom_scm_is_available(void);
+bool qcom_scm_kgsl_set_smmu_aperture_available(void);
+int qcom_scm_kgsl_set_smmu_aperture(unsigned int num_context_bank);
+int qcom_scm_kgsl_set_smmu_lpac_aperture(unsigned int num_context_bank);
 int qcom_scm_io_reset(void);
 bool qcom_scm_dcvs_core_available(void);
 bool qcom_scm_dcvs_ca_available(void);

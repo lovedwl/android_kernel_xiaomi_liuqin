@@ -20,6 +20,11 @@ static inline int iommu_domain_set_attr(struct iommu_domain *domain,
 {
 	return 0;	/* vendor attr hints are no-ops with the mainline SMMU */
 }
+static inline int iommu_domain_get_attr(struct iommu_domain *domain,
+					unsigned int attr, void *data)
+{
+	return -EOPNOTSUPP;	/* vendor attrs unknown to the mainline SMMU */
+}
 #ifndef DOMAIN_ATTR_FAULT_MODEL_NO_STALL
 #endif
 
