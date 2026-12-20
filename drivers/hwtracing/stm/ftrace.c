@@ -23,7 +23,6 @@ static struct stm_ftrace {
 	.data	= {
 		.name		= "ftrace",
 		.nr_chans	= STM_FTRACE_NR_CHANNELS,
-		.type		= STM_FTRACE,
 		.link		= stm_ftrace_link,
 		.unlink		= stm_ftrace_unlink,
 	},
@@ -34,7 +33,7 @@ static struct stm_ftrace {
  * @buf:	buffer containing the data packet
  * @len:	length of the data packet
  */
-static void notrace
+static void notrace __nocfi
 stm_ftrace_write(struct trace_export *export, const void *buf, unsigned int len)
 {
 	struct stm_ftrace *stm = container_of(export, struct stm_ftrace, ftrace);
