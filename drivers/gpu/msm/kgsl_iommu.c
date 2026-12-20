@@ -8,13 +8,14 @@
 #include <linux/compat.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
+#include <linux/of_device.h>
 #include <linux/of_platform.h>
 #include <linux/scatterlist.h>
 #include <linux/qcom-iommu-util.h>
 #include <linux/qcom-io-pgtable.h>
 #include <linux/seq_file.h>
 #include <linux/delay.h>
-#include <linux/qcom_scm.h>
+#include <linux/firmware/qcom/qcom_scm.h>
 #include <linux/random.h>
 #include <linux/regulator/consumer.h>
 #include <soc/qcom/secure_buffer.h>
@@ -304,24 +305,12 @@ static void kgsl_iommu_flush_tlb(struct kgsl_mmu *mmu)
 static int _iopgtbl_unmap(struct kgsl_iommu_pt *pt, u64 gpuaddr, size_t size)
 {
 	struct kgsl_device *device = KGSL_MMU_DEVICE(pt->base.mmu);
-	struct io_pgtable_ops *ops = pt->pgtbl_ops;
 	int ret = 0;
 
-	if (ops->unmap_pages) {
-		ret = _iopgtbl_unmap_pages(pt, gpuaddr, size);
-		if (ret)
-			return ret;
-		goto flush;
-	}
-
-	while (size) {
-		if ((ops->unmap(ops, gpuaddr, PAGE_SIZE, NULL)) != PAGE_SIZE)
-			return -EINVAL;
-
-		gpuaddr += PAGE_SIZE;
-		size -= PAGE_SIZE;
-	}
-
+	ret = _iopgtbl_unmap_pages(pt, gpuaddr, size);
+	if (ret)
+		return ret;
+	goto flush;
 flush:
 	/* Skip TLB Operations if GPU is in slumber */
 	if (mutex_trylock(&device->mutex)) {
@@ -345,32 +334,25 @@ static size_t _iopgtbl_map_sg(struct kgsl_iommu_pt *pt, u64 gpuaddr,
 	u64 addr = gpuaddr;
 	int ret, i;
 
-	if (ops->map_sg) {
-		ret = ops->map_sg(ops, addr, sgt->sgl, sgt->nents, prot,
-			GFP_KERNEL, &mapped);
-		if (ret) {
-			_iopgtbl_unmap(pt, gpuaddr, mapped);
-			return 0;
-		}
-		return mapped;
-	}
-
 	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
 		size_t size = sg->length;
 		phys_addr_t phys = sg_phys(sg);
 
 		while (size) {
-			ret = ops->map(ops, addr, phys, PAGE_SIZE, prot, GFP_KERNEL);
+			size_t pgsize, count, mapped_now = 0;
 
+			pgsize = iommu_pgsize(pt->info.cfg.pgsize_bitmap,
+					      addr, phys, size, &count);
+			ret = ops->map_pages(ops, addr, phys, pgsize, count,
+					     prot, GFP_KERNEL, &mapped_now);
 			if (ret) {
 				_iopgtbl_unmap(pt, gpuaddr, mapped);
 				return 0;
 			}
-
-			phys += PAGE_SIZE;
-			mapped += PAGE_SIZE;
-			addr += PAGE_SIZE;
-			size -= PAGE_SIZE;
+			phys += mapped_now;
+			addr += mapped_now;
+			mapped += mapped_now;
+			size -= mapped_now;
 		}
 	}
 
@@ -426,16 +408,20 @@ static size_t _iopgtbl_map_page_to_range(struct kgsl_iommu_pt *pt,
 	int ret;
 
 	while (range) {
-		ret = ops->map(ops, addr, page_to_phys(page), PAGE_SIZE,
-			prot, GFP_KERNEL);
+		size_t pgsize, count, mapped_now = 0;
+
+		pgsize = iommu_pgsize(pt->info.cfg.pgsize_bitmap, addr,
+				      page_to_phys(page), range, &count);
+		ret = ops->map_pages(ops, addr, page_to_phys(page), pgsize,
+				     count, prot, GFP_KERNEL, &mapped_now);
 		if (ret) {
 			_iopgtbl_unmap(pt, gpuaddr, mapped);
 			return 0;
 		}
 
-		mapped += PAGE_SIZE;
-		addr += PAGE_SIZE;
-		range -= PAGE_SIZE;
+		mapped += mapped_now;
+		addr += mapped_now;
+		range -= mapped_now;
 	}
 
 	return mapped;
@@ -561,7 +547,7 @@ static size_t _iommu_map_page_to_range(struct iommu_domain *domain,
 
 	while (range) {
 		int ret = iommu_map(domain, addr, page_to_phys(page),
-			PAGE_SIZE, prot);
+			PAGE_SIZE, prot, GFP_KERNEL);
 		if (ret) {
 			iommu_unmap(domain, gpuaddr, mapped);
 			return 0;
@@ -582,7 +568,7 @@ static ssize_t _iommu_map_sg(struct iommu_domain *domain, u64 gpuaddr,
 	if (gpuaddr & (1ULL << 48))
 		gpuaddr |= 0xffff000000000000;
 
-	return iommu_map_sg(domain, gpuaddr, sgt->sgl, sgt->orig_nents, prot);
+	return iommu_map_sg(domain, gpuaddr, sgt->sgl, sgt->orig_nents, prot, GFP_KERNEL);
 }
 
 static int
@@ -824,7 +810,7 @@ static u64 global_get_offset(struct kgsl_device *device, u64 size,
 	if (priv & KGSL_MEMDESC_RANDOM) {
 		u32 offset = KGSL_GLOBAL_MEM_PAGES - (size >> PAGE_SHIFT);
 
-		start = get_random_int() % offset;
+		start = get_random_u32() % offset;
 	}
 
 	while (start >= 0) {
@@ -1317,7 +1303,7 @@ static void kgsl_iommu_destroy_pagetable(struct kgsl_pagetable *pagetable)
 {
 	struct kgsl_iommu_pt *pt = to_iommu_pt(pagetable);
 
-	qcom_free_io_pgtable_ops(pt->pgtbl_ops);
+	free_io_pgtable_ops(pt->pgtbl_ops);
 	kfree(pt);
 }
 
@@ -1384,11 +1370,16 @@ static int kgsl_iopgtbl_alloc(struct kgsl_iommu_context *ctx, struct kgsl_iommu_
 	if (!cfg)
 		return -ENODEV;
 
-	pt->info = adreno_smmu->pgtbl_info;
+	/*
+	 * 6.12: mainline arm-smmu no longer hands out pgtbl_info, so use the
+	 * generic io-pgtable allocator with the TTBR1 cfg we just fetched
+	 * (same pattern as mainline drm/msm's msm_iommu_pagetable_create).
+	 */
+	memset(&pt->info, 0, sizeof(pt->info));
 	pt->info.cfg = *cfg;
 	pt->info.cfg.quirks &= ~IO_PGTABLE_QUIRK_ARM_TTBR1;
 	pt->info.cfg.tlb = &kgsl_iopgtbl_tlb_ops;
-	pt->pgtbl_ops = qcom_alloc_io_pgtable_ops(QCOM_ARM_64_LPAE_S1, &pt->info, domain);
+	pt->pgtbl_ops = alloc_io_pgtable_ops(ARM_64_LPAE_S1, &pt->info.cfg, domain);
 
 	if (!pt->pgtbl_ops)
 		return -ENOMEM;
