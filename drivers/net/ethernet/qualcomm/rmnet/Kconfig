@@ -3,12 +3,69 @@
 # RMNET MAP driver
 #
 
-menuconfig RMNET
+config RMNET_CORE
 	tristate "RmNet MAP driver"
-	default n
+	default m
 	select GRO_CELLS
 	help
-	  If you select this, you will enable the RMNET module which is used
-	  for handling data in the multiplexing and aggregation protocol (MAP)
-	  format in the embedded data path. RMNET devices can be attached to
-	  any IP mode physical device.
+	  If you select this, you will enable the RMNET_CORE module which is
+	  used for handling data in the multiplexing and aggregation protocol
+	  (MAP) format in the embedded data path. RMNET devices can be attached
+	  to any IP mode physical device.
+
+config RMNET_CTL
+	tristate "RmNet CTL driver"
+	default m
+	depends on RMNET_CORE
+	help
+	  Enable the RMNET_CTL module which is used for handling QMAP commands
+	  for flow control purposes.
+
+config RMNET_APS
+	tristate "Rmnet APS support"
+	default m
+	depends on RMNET_CORE
+	help
+	  Apps prioritization module for RmNet driver.
+
+config RMNET_OFFLOAD
+	tristate "Rmnet offload support"
+	default m
+	depends on RMNET_CORE
+	help
+	  Offload support for the RmNet driver.
+
+config RMNET_SCH
+	tristate "Rmnet SCH Qdisc support"
+	default m
+	help
+	  QDisc module for RmNet driver.
+
+config RMNET_SHS
+	tristate "Rmnet SHS driver"
+	default m
+	depends on RMNET_CORE
+	help
+	  Performance mode of rmnet driver.
+
+config RMNET_PERF
+	tristate "Rmnet perf support"
+	default m
+	depends on RMNET_CORE
+	depends on RMNET_SHS
+	help
+	  Performance support for the RmNet driver.
+
+config RMNET_PERF_TETHER
+	tristate "Rmnet perf tethering support"
+	default m
+	depends on RMNET_CORE
+	help
+	  Tethering support for the RmNet driver.
+
+config RMNET_WLAN
+	tristate "Rmnet WLAN support"
+	default m
+	depends on RMNET_CORE
+	help
+	  WLAN processing module for RmNet driver.

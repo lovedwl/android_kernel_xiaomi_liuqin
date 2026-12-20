@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+menu "Qualcomm IPA driver (dataipa)"
+
+config IPA3
+	tristate "IPA3 support"
+	depends on NET
+	select QCOM_QMI_HELPERS
+	help
+	  This framework supports the Internet Packet Accelerator (IPA3) core.
+	  IPA is a programmable protocol processor HW block. It is designed to
+	  support generic HW processing of UL/DL IP packets for various use
+	  cases independent of radio technology.
+
+config IPA_WDI_UNIFIED_API
+	bool "IPA WDI unified API support"
+	depends on IPA3
+	help
+	  Unified WDI API between IPA uC and WLAN chipset.
+
+config GSI
+	tristate "Qualcomm GSI driver"
+	depends on IPA3
+	help
+	  GSI (Generic Software Interface) DMA engine used by IPA.
+
+config RMNET_IPA3
+	bool "RMNET IPA3 support"
+	depends on IPA3
+	help
+	  RmNet IPA offload support.
+
+config RNDIS_IPA
+	tristate "RNDIS IPA support"
+	depends on IPA3
+	help
+	  RNDIS IPA data path client.
+
+config ECM_IPA
+	tristate "ECM IPA support"
+	depends on IPA3
+	help
+	  ECM IPA data path client.
+
+config IPA_CLIENTS_MANAGER
+	tristate "IPA clients manager"
+	depends on IPA3
+	help
+	  IPA clients manager (usb/wdi/mhi/eth/wigig/gsb/uc_offload).
+
+config IPA3_MHI_PRIME_MANAGER
+	bool "IPA MHI prime manager"
+	depends on IPA3
+	help
+	  IPA MHI prime manager support.
+
+config IPA3_MHI_PROXY
+	tristate "IPA MHI proxy"
+	depends on IPA3
+	help
+	  IPA MHI proxy support.
+
+config IPA_EMULATION
+	bool "IPA emulation support"
+	depends on IPA3
+	help
+	  IPA emulation (unit test / dt replacement) support.
+
+config IPA_TSP
+	bool "IPA TSP support"
+	depends on IPA3
+
+config IPA_UT
+	tristate "IPA unit tests"
+	depends on IPA3
+
+config IPA_KERNEL_TESTS_MODULE
+	tristate "IPA kernel tests module"
+	depends on IPA3
+
+config IPA3_REGDUMP
+	bool "IPA register dump support"
+	depends on IPA3
+	help
+	  Support for dumping IPA registers.
+
+config IPA3_REGDUMP_IPA_4_5
+	bool "IPA regdump for IPA 4.5"
+	depends on IPA3_REGDUMP
+
+config IPA3_REGDUMP_IPA_5_0
+	bool "IPA regdump for IPA 5.0"
+	depends on IPA3_REGDUMP
+
+config IPA3_REGDUMP_IPA_5_5
+	bool "IPA regdump for IPA 5.5"
+	depends on IPA3_REGDUMP
+
+endmenu
