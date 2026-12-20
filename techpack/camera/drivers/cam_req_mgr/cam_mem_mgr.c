@@ -25,6 +25,29 @@
 #include "cam_common_util.h"
 #include "cam_compat.h"
 
+/* 6.12: mem_buf provider (vendor gunyah memparcel) is not ported yet */
+int __weak mem_buf_lend(struct dma_buf *dmabuf,
+			struct mem_buf_lend_kernel_arg *arg)
+{
+	return -EOPNOTSUPP;
+}
+
+int __weak mem_buf_share(struct dma_buf *dmabuf,
+			 struct mem_buf_lend_kernel_arg *arg)
+{
+	return -EOPNOTSUPP;
+}
+
+struct dma_buf *__weak mem_buf_retrieve(struct mem_buf_retrieve_kernel_arg *arg)
+{
+	return ERR_PTR(-EOPNOTSUPP);
+}
+
+int __weak mem_buf_reclaim(struct dma_buf *dmabuf)
+{
+	return -EOPNOTSUPP;
+}
+
 static struct cam_mem_table tbl;
 static atomic_t cam_mem_mgr_state = ATOMIC_INIT(CAM_MEM_MGR_UNINITIALIZED);
 

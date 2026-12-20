@@ -4,6 +4,7 @@
  * Copyright (c) 2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
+#include <linux/leds-qti-flash.h>
 #include <linux/module.h>
 
 #include "cam_sensor_cmn_header.h"
