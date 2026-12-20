@@ -1019,3 +1019,11 @@ config FUEL_GAUGE_MM8013
 	  capacity, etc.
 
 endif # POWER_SUPPLY
+
+
+config QTI_BATTERY_CHARGER
+	tristate "QTI Glink battery charger"
+	depends on QCOM_PMIC_GLINK
+	help
+	  Xiaomi's QTI Glink battery charger driver (5.10 vendor driver ported
+	  to the mainline pmic_glink API).
