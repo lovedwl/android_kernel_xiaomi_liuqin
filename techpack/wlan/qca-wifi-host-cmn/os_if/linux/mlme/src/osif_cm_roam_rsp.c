@@ -65,7 +65,8 @@ static inline void osif_update_fils_hlp_data(struct net_device *dev,
 #if defined CFG80211_ROAMED_API_UNIFIED || \
 	(LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0))
 
-#ifdef CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT
+#if defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT) || \
+	(LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
 static
 void osif_copy_roamed_info(struct cfg80211_roam_info *info,
 			   struct cfg80211_bss *bss)

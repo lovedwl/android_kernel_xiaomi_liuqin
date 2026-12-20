@@ -752,7 +752,7 @@ int hdd_ndi_set_mode(const char *iface_name)
 	hdd_update_dynamic_mac(hdd_ctx, &adapter->mac_addr,
 			       (struct qdf_mac_addr *)ndi_mac_addr);
 	qdf_mem_copy(&adapter->mac_addr, ndi_mac_addr, ETH_ALEN);
-	qdf_mem_copy(adapter->dev->dev_addr, ndi_mac_addr, ETH_ALEN);
+	eth_hw_addr_set(adapter->dev, ndi_mac_addr);
 
 	adapter->device_mode = QDF_NDI_MODE;
 	hdd_debug("Created NDI with device mode:%d and iface_name:%s",

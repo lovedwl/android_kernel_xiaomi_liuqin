@@ -307,7 +307,8 @@ static inline QDF_STATUS hdd_get_sap_ht2040_mode(
 }
 #endif
 
-#ifdef CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT
+#if defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT) || \
+	(LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
 /**
  * wlan_hdd_cfg80211_stop_ap() - stop sap
  * @wiphy: Pointer to wiphy
@@ -327,9 +328,15 @@ int wlan_hdd_cfg80211_start_ap(struct wiphy *wiphy,
 			       struct net_device *dev,
 			       struct cfg80211_ap_settings *params);
 
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
+int wlan_hdd_cfg80211_change_beacon(struct wiphy *wiphy,
+				    struct net_device *dev,
+				    struct cfg80211_ap_update *info);
+#else
 int wlan_hdd_cfg80211_change_beacon(struct wiphy *wiphy,
 				    struct net_device *dev,
 				    struct cfg80211_beacon_data *params);
+#endif
 
 /**
  * hdd_is_peer_associated - is peer connected to softap

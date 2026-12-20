@@ -832,7 +832,8 @@ static void hdd_process_vendor_acs_response(struct hdd_adapter *adapter)
 #if defined(CFG80211_SCAN_RANDOM_MAC_ADDR) || \
 	(LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 0))
 
-#ifdef CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT
+#if defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT) || \
+	(LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
 static inline bool
 wlan_util_get_connected_status(struct wireless_dev *wdev)
 {

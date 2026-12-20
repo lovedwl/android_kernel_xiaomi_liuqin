@@ -197,12 +197,14 @@ static void pktlog_cleanup(struct ath_pktlog_info *pl_info)
 static int
 qdf_sysctl_decl(ath_sysctl_pktlog_enable, ctl, write, filp, buffer, lenp, ppos)
 {
+	struct ctl_table ctl_work;
 	int ret, enable;
 	ol_ath_generic_softc_handle scn;
 	struct pktlog_dev_t *pl_dev;
 
+	ctl_work = *ctl;
 	mutex_lock(&proc_mutex);
-	scn = (ol_ath_generic_softc_handle) ctl->extra1;
+	scn = (ol_ath_generic_softc_handle) ctl_work.extra1;
 
 	if (!scn) {
 		mutex_unlock(&proc_mutex);
@@ -220,11 +222,11 @@ qdf_sysctl_decl(ath_sysctl_pktlog_enable, ctl, write, filp, buffer, lenp, ppos)
 		return -ENODEV;
 	}
 
-	ctl->data = &enable;
-	ctl->maxlen = sizeof(enable);
+	ctl_work.data = &enable;
+	ctl_work.maxlen = sizeof(enable);
 
 	if (write) {
-		ret = QDF_SYSCTL_PROC_DOINTVEC(ctl, write, filp, buffer,
+		ret = QDF_SYSCTL_PROC_DOINTVEC(&ctl_work, write, filp, buffer,
 					       lenp, ppos);
 		if (ret == 0) {
 			ret = pl_dev->pl_funcs->pktlog_enable(
@@ -236,7 +238,7 @@ qdf_sysctl_decl(ath_sysctl_pktlog_enable, ctl, write, filp, buffer, lenp, ppos)
 				  "Line:%d %s:proc_dointvec failed reason %d",
 				   __LINE__, __func__, ret);
 	} else {
-		ret = QDF_SYSCTL_PROC_DOINTVEC(ctl, write, filp, buffer,
+		ret = QDF_SYSCTL_PROC_DOINTVEC(&ctl_work, write, filp, buffer,
 					       lenp, ppos);
 		if (ret)
 			QDF_TRACE(QDF_MODULE_ID_SYS, QDF_TRACE_LEVEL_DEBUG,
@@ -244,8 +246,8 @@ qdf_sysctl_decl(ath_sysctl_pktlog_enable, ctl, write, filp, buffer, lenp, ppos)
 				   __LINE__, __func__, ret);
 	}
 
-	ctl->data = NULL;
-	ctl->maxlen = 0;
+	ctl_work.data = NULL;
+	ctl_work.maxlen = 0;
 	mutex_unlock(&proc_mutex);
 
 	return ret;
@@ -260,12 +262,14 @@ static int get_pktlog_bufsize(struct pktlog_dev_t *pl_dev)
 static int
 qdf_sysctl_decl(ath_sysctl_pktlog_size, ctl, write, filp, buffer, lenp, ppos)
 {
+	struct ctl_table ctl_work;
 	int ret, size;
 	ol_ath_generic_softc_handle scn;
 	struct pktlog_dev_t *pl_dev;
 
+	ctl_work = *ctl;
 	mutex_lock(&proc_mutex);
-	scn = (ol_ath_generic_softc_handle) ctl->extra1;
+	scn = (ol_ath_generic_softc_handle) ctl_work.extra1;
 
 	if (!scn) {
 		mutex_unlock(&proc_mutex);
@@ -283,23 +287,23 @@ qdf_sysctl_decl(ath_sysctl_pktlog_size, ctl, write, filp, buffer, lenp, ppos)
 		return -ENODEV;
 	}
 
-	ctl->data = &size;
-	ctl->maxlen = sizeof(size);
+	ctl_work.data = &size;
+	ctl_work.maxlen = sizeof(size);
 
 	if (write) {
-		ret = QDF_SYSCTL_PROC_DOINTVEC(ctl, write, filp, buffer,
+		ret = QDF_SYSCTL_PROC_DOINTVEC(&ctl_work, write, filp, buffer,
 					       lenp, ppos);
 		if (ret == 0)
 			ret = pl_dev->pl_funcs->pktlog_setsize(
 					(struct hif_opaque_softc *)scn, size);
 	} else {
 		size = get_pktlog_bufsize(pl_dev);
-		ret = QDF_SYSCTL_PROC_DOINTVEC(ctl, write, filp, buffer,
+		ret = QDF_SYSCTL_PROC_DOINTVEC(&ctl_work, write, filp, buffer,
 					       lenp, ppos);
 	}
 
-	ctl->data = NULL;
-	ctl->maxlen = 0;
+	ctl_work.data = NULL;
+	ctl_work.maxlen = 0;
 	mutex_unlock(&proc_mutex);
 
 	return ret;
@@ -327,6 +331,13 @@ static int pktlog_sysctl_register(struct hif_opaque_softc *scn)
 	 * /proc/sys/PKTLOG_PROC_DIR/<adapter>/size for changing the buffer size
 	 */
 	memset(pl_info_lnx->sysctls, 0, sizeof(pl_info_lnx->sysctls));
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+	/*
+	 * The nested "child" sysctl tables are removed in 6.12, so the
+	 * PKTLOG_PROC_DIR/<adapter> directory is passed as the registration
+	 * path and sysctls[4..12] are registered as a flat table below it.
+	 */
+#else
 	pl_info_lnx->sysctls[0].procname = PKTLOG_PROC_DIR;
 	pl_info_lnx->sysctls[0].mode = PKTLOG_PROCSYS_DIR_PERM;
 	pl_info_lnx->sysctls[0].child = &pl_info_lnx->sysctls[2];
@@ -337,6 +348,7 @@ static int pktlog_sysctl_register(struct hif_opaque_softc *scn)
 	pl_info_lnx->sysctls[2].child = &pl_info_lnx->sysctls[4];
 
 	/* [3] is NULL terminator */
+#endif
 	pl_info_lnx->sysctls[4].procname = "enable";
 	pl_info_lnx->sysctls[4].mode = PKTLOG_PROCSYS_PERM;
 	pl_info_lnx->sysctls[4].proc_handler = ath_sysctl_pktlog_enable;
@@ -394,9 +406,20 @@ static int pktlog_sysctl_register(struct hif_opaque_softc *scn)
 	/* [13] is NULL terminator */
 
 	/* and register everything */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+	{
+		char path[sizeof(PKTLOG_PROC_DIR) + PKTLOG_DEVNAME_SIZE];
+
+		snprintf(path, sizeof(path), "%s/%s", PKTLOG_PROC_DIR,
+			 proc_name);
+		pl_info_lnx->sysctl_header =
+			register_sysctl_sz(path, &pl_info_lnx->sysctls[4], 9);
+	}
+#else
 	/* register_sysctl_table changed from 2.6.21 onwards */
 	pl_info_lnx->sysctl_header =
 		register_sysctl_table(pl_info_lnx->sysctls);
+#endif
 
 	if (!pl_info_lnx->sysctl_header) {
 		qdf_nofl_info("%s: failed to register sysctls!", proc_name);
@@ -874,7 +897,11 @@ __pktlog_read(struct file *file, char *buf, size_t nbytes, loff_t *ppos)
 	struct ath_pktlog_info *pl_info;
 	struct ath_pktlog_buf *log_buf;
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+	pl_info = pde_data(file_inode(file));
+#else
 	pl_info = PDE_DATA(file->f_path.dentry->d_inode);
+#endif
 	if (!pl_info)
 		return 0;
 
@@ -1017,7 +1044,11 @@ rd_done:
 static ssize_t
 pktlog_read(struct file *file, char *buf, size_t nbytes, loff_t *ppos)
 {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+	struct ath_pktlog_info *info = pde_data(file_inode(file));
+#else
 	struct ath_pktlog_info *info = PDE_DATA(file->f_path.dentry->d_inode);
+#endif
 	struct qdf_op_sync *op_sync;
 	ssize_t err_size;
 
