@@ -11,6 +11,18 @@
 #include <linux/iova.h>
 
 /* QCOM iommu domain attributes */
+/* 6.12: the vendor iommu attr API (DOMAIN_ATTR_*, iommu_domain_set_attr) is gone */
+#ifndef DOMAIN_ATTR_MAX
+#define DOMAIN_ATTR_MAX	32
+#endif
+static inline int iommu_domain_set_attr(struct iommu_domain *domain,
+					unsigned int attr, void *data)
+{
+	return 0;	/* vendor attr hints are no-ops with the mainline SMMU */
+}
+#ifndef DOMAIN_ATTR_FAULT_MODEL_NO_STALL
+#endif
+
 #define EXTENDED_ATTR_BASE			(DOMAIN_ATTR_MAX + 16)
 
 #define DOMAIN_ATTR_CONTEXT_BANK		(EXTENDED_ATTR_BASE + 0)

@@ -18,6 +18,7 @@
 #include <linux/qcom-iommu-util.h>
 #include <linux/regulator/consumer.h>
 #include <linux/slab.h>
+#include <linux/vmalloc.h>
 #include <linux/soc/qcom/llcc-qcom.h>
 #include <linux/sysfs.h>
 #include <linux/mailbox/qmp.h>
@@ -1032,8 +1033,8 @@ static int _map_gmu_dynamic(struct gen7_gmu_device *gmu,
 
 	/* Failed to map to GMU */
 	dev_err(&gmu->pdev->dev,
-		"Unable to map GMU kernel block: addr:0x%08x size:0x%x :%d\n",
-		addr, md->size, ret);
+		"Unable to map GMU kernel block: addr:0x%08llx size:0x%llx :%d\n",
+		(unsigned long long)addr, (unsigned long long)md->size, ret);
 
 	spin_lock(&vma->lock);
 	vma_node = find_va(vma, md->gmuaddr, md->size);
@@ -1058,8 +1059,8 @@ static int _map_gmu_static(struct gen7_gmu_device *gmu,
 	ret = gmu_core_map_memdesc(gmu->domain, md, addr, attrs);
 	if (ret) {
 		dev_err(&gmu->pdev->dev,
-			"Unable to map GMU kernel block: addr:0x%08x size:0x%x :%d\n",
-			addr, md->size, ret);
+			"Unable to map GMU kernel block: addr:0x%08llx size:0x%llx :%d\n",
+			(unsigned long long)addr, (unsigned long long)md->size, ret);
 		return ret;
 	}
 	md->gmuaddr = addr;
@@ -1139,8 +1140,8 @@ struct kgsl_memdesc *gen7_reserve_gmu_kernel_block_fixed(struct gen7_gmu_device 
 		gmu->global_entries++;
 	else {
 		dev_err(&gmu->pdev->dev,
-			"Unable to map GMU kernel block: addr:0x%08x size:0x%x :%d\n",
-			addr, md->size, ret);
+			"Unable to map GMU kernel block: addr:0x%08llx size:0x%llx :%d\n",
+			(unsigned long long)addr, (unsigned long long)md->size, ret);
 		memset(md, 0x0, sizeof(*md));
 		md = ERR_PTR(ret);
 	}
@@ -2435,7 +2436,8 @@ int gen7_gmu_probe(struct kgsl_device *device,
 	gmu->log_group_mask = 0x3;
 
 	/* GMU sysfs nodes setup */
-	(void) kobject_init_and_add(&gmu->log_kobj, &log_kobj_type, &dev->kobj, "log");
+	if (kobject_init_and_add(&gmu->log_kobj, &log_kobj_type, &dev->kobj, "log"))
+		dev_warn(dev, "Couldn't create GMU log sysfs entry\n");
 
 	of_property_read_u32(gmu->pdev->dev.of_node, "qcom,gmu-perf-ddr-bw",
 		&gmu->perf_ddr_bw);
@@ -3225,10 +3227,9 @@ static int gen7_gmu_probe_dev(struct platform_device *pdev)
 	return component_add(&pdev->dev, &gen7_gmu_component_ops);
 }
 
-static int gen7_gmu_remove_dev(struct platform_device *pdev)
+static void gen7_gmu_remove_dev(struct platform_device *pdev)
 {
 	component_del(&pdev->dev, &gen7_gmu_component_ops);
-	return 0;
 }
 
 static const struct of_device_id gen7_gmu_match_table[] = {
@@ -3238,7 +3239,7 @@ static const struct of_device_id gen7_gmu_match_table[] = {
 
 struct platform_driver gen7_gmu_driver = {
 	.probe = gen7_gmu_probe_dev,
-	.remove = gen7_gmu_remove_dev,
+	.remove_new = gen7_gmu_remove_dev,
 	.driver = {
 		.name = "adreno-gen7-gmu",
 		.of_match_table = gen7_gmu_match_table,

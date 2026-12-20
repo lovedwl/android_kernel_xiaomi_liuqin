@@ -40,4 +40,4 @@ obj-$(CONFIG_PKVM_PVIOMMU) += pkvm-pviommu.o
 obj-$(CONFIG_VSI_IOMMU) += vsi-iommu.o
 obj-$(CONFIG_IOMMU_DEBUG_PAGEALLOC) += iommu-debug-pagealloc.o
 obj-$(CONFIG_QCOM_IOMMU_UTIL) += qcom_iommu_util.o
-qcom_iommu_util-$(CONFIG_IOMMU_IO_PGTABLE_LPAE) += qcom-io-pgtable-arm.o
+qcom_iommu_util-y := qcom-io-pgtable-arm.o

@@ -41,7 +41,7 @@ static ssize_t cur_ab_show(struct device *dev,
 					struct msm_busmon_extended_profile,
 					profile);
 
-	return scnprintf(buf, PAGE_SIZE, "%llu\n", bus_profile->ab_mbytes);
+	return scnprintf(buf, PAGE_SIZE, "%llu\n", (unsigned long long)bus_profile->ab_mbytes);
 }
 
 static ssize_t sampling_interval_show(struct device *dev,
@@ -322,7 +322,7 @@ static struct devfreq_governor devfreq_gpubw = {
 	.name = "gpubw_mon",
 	.get_target_freq = devfreq_gpubw_get_target,
 	.event_handler = devfreq_gpubw_event_handler,
-	.immutable = 1,
+	.flags = DEVFREQ_GOV_FLAG_IMMUTABLE,
 };
 
 int devfreq_gpubw_init(void)

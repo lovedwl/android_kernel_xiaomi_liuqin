@@ -107,6 +107,8 @@ struct io_pgtable_cfg {
 	#define IO_PGTABLE_QUIRK_ARM_S2FWB		BIT(8)
 	#define IO_PGTABLE_QUIRK_NO_WARN		BIT(9)
 	#define IO_PGTABLE_QUIRK_IDMAP			BIT(10)
+	#define IO_PGTABLE_QUIRK_UNMAP_INVAL		BIT(11)	/* vendor: invalidate after unmap */
+	#define IO_PGTABLE_QUIRK_NON_STRICT		BIT(12)	/* vendor: skip sync leaf TLBIs */
 	unsigned long			quirks;
 	unsigned long			pgsize_bitmap;
 	unsigned int			ias;
@@ -231,6 +233,14 @@ struct arm_lpae_io_pgtable_walk_data {
  * the same names.
  */
 struct io_pgtable_ops {
+	/* vendor (5.10) legacy ops kept for the qcom kgsl fork */
+	int (*map)(struct io_pgtable_ops *ops, unsigned long iova,
+		   phys_addr_t paddr, size_t size, int prot, gfp_t gfp);
+	int (*map_sg)(struct io_pgtable_ops *ops, unsigned long iova,
+		      struct scatterlist *sg, unsigned int nents, int prot,
+		      gfp_t gfp, size_t *mapped);
+	size_t (*unmap)(struct io_pgtable_ops *ops, unsigned long iova,
+			size_t size, struct iommu_iotlb_gather *gather);
 	int (*map_pages)(struct io_pgtable_ops *ops, unsigned long iova,
 			 phys_addr_t paddr, size_t pgsize, size_t pgcount,
 			 int prot, gfp_t gfp, size_t *mapped);
