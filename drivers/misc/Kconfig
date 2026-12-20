@@ -655,3 +655,10 @@ source "drivers/misc/pvpanic/Kconfig"
 source "drivers/misc/mchp_pci1xxxx/Kconfig"
 source "drivers/misc/keba/Kconfig"
 endmenu
+
+
+config QSEECOM
+	tristate "QSEECOM support"
+	depends on QCOM_SCM
+	help
+	  QSEECom driver for Qualcomm TEE communication.

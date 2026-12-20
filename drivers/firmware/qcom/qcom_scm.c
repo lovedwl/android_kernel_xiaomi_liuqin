@@ -14,6 +14,7 @@
 #include <linux/err.h>
 #include <linux/export.h>
 #include <linux/firmware/qcom/qcom_scm.h>
+#include <soc/qcom/qseecom_scm.h>
 #include <linux/firmware/qcom/qcom_tzmem.h>
 #include <linux/init.h>
 #include <linux/interconnect.h>
@@ -1537,7 +1538,7 @@ static int qcom_scm_find_dload_address(struct device *dev, u64 *addr)
 #ifdef CONFIG_QCOM_QSEECOM
 
 /* Lock for QSEECOM SCM call executions */
-static DEFINE_MUTEX(qcom_scm_qseecom_call_lock);
+static DEFINE_MUTEX(qcom_scm_qseecom_call_mutex);
 
 static int __qcom_scm_qseecom_call(const struct qcom_scm_desc *desc,
 				   struct qcom_scm_qseecom_resp *res)
@@ -1549,7 +1550,7 @@ static int __qcom_scm_qseecom_call(const struct qcom_scm_desc *desc,
 	 * QSEECOM SCM calls should not be executed concurrently. Therefore, we
 	 * require the respective call lock to be held.
 	 */
-	lockdep_assert_held(&qcom_scm_qseecom_call_lock);
+	lockdep_assert_held(&qcom_scm_qseecom_call_mutex);
 
 	status = qcom_scm_call(__scm->dev, desc, &scm_res);
 
@@ -1564,7 +1565,7 @@ static int __qcom_scm_qseecom_call(const struct qcom_scm_desc *desc,
 }
 
 /**
- * qcom_scm_qseecom_call() - Perform a QSEECOM SCM call.
+ * qcom_scm_qseecom_call_ex() - Perform a QSEECOM SCM call.
  * @desc: SCM call descriptor.
  * @res:  SCM call response (output).
  *
@@ -1573,7 +1574,7 @@ static int __qcom_scm_qseecom_call(const struct qcom_scm_desc *desc,
  *
  * Return: Zero on success, nonzero on failure.
  */
-static int qcom_scm_qseecom_call(const struct qcom_scm_desc *desc,
+static int qcom_scm_qseecom_call_ex(const struct qcom_scm_desc *desc,
 				 struct qcom_scm_qseecom_resp *res)
 {
 	int status;
@@ -1584,9 +1585,9 @@ static int qcom_scm_qseecom_call(const struct qcom_scm_desc *desc,
 	 * handling when support for that is implemented.
 	 */
 
-	mutex_lock(&qcom_scm_qseecom_call_lock);
+	mutex_lock(&qcom_scm_qseecom_call_mutex);
 	status = __qcom_scm_qseecom_call(desc, res);
-	mutex_unlock(&qcom_scm_qseecom_call_lock);
+	mutex_unlock(&qcom_scm_qseecom_call_mutex);
 
 	dev_dbg(__scm->dev, "%s: owner=%x, svc=%x, cmd=%x, result=%lld, type=%llx, data=%llx\n",
 		__func__, desc->owner, desc->svc, desc->cmd, res->result,
@@ -1633,7 +1634,7 @@ static int qcom_scm_qseecom_get_version(u32 *version)
 	desc.arginfo = QCOM_SCM_ARGS(1, QCOM_SCM_VAL);
 	desc.args[0] = feature;
 
-	ret = qcom_scm_qseecom_call(&desc, &res);
+	ret = qcom_scm_qseecom_call_ex(&desc, &res);
 	if (ret)
 		return ret;
 
@@ -1679,7 +1680,7 @@ int qcom_scm_qseecom_app_get_id(const char *app_name, u32 *app_id)
 	desc.args[0] = qcom_tzmem_to_phys(name_buf);
 	desc.args[1] = app_name_len;
 
-	status = qcom_scm_qseecom_call(&desc, &res);
+	status = qcom_scm_qseecom_call_ex(&desc, &res);
 
 	if (status)
 		return status;
@@ -1738,7 +1739,7 @@ int qcom_scm_qseecom_app_send(u32 app_id, void *req, size_t req_size,
 	desc.args[3] = rsp_phys;
 	desc.args[4] = rsp_size;
 
-	status = qcom_scm_qseecom_call(&desc, &res);
+	status = qcom_scm_qseecom_call_ex(&desc, &res);
 
 	if (status)
 		return status;
@@ -2205,3 +2206,165 @@ subsys_initcall(qcom_scm_init);
 
 MODULE_DESCRIPTION("Qualcomm Technologies, Inc. SCM driver");
 MODULE_LICENSE("GPL v2");
+
+/* ---- Qualcomm vendor additions for smcinvoke (ported from msm-5.10) ---- */
+#define QCOM_SCM_SVC_SMCINVOKE			0x06
+#define QCOM_SCM_SMCINVOKE_INVOKE_LEGACY	0x00
+#define QCOM_SCM_SMCINVOKE_CB_RSP		0x01
+#define QCOM_SCM_SMCINVOKE_INVOKE		0x02
+
+static int __qcom_scm_smcinvoke_invoke(u32 cmd, phys_addr_t in_buf,
+			size_t in_buf_size, phys_addr_t out_buf,
+			size_t out_buf_size, int32_t *result,
+			u64 *response_type, unsigned int *data)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_SMCINVOKE,
+		.cmd = cmd,
+		.owner = ARM_SMCCC_OWNER_TRUSTED_OS,
+		.args[0] = in_buf,
+		.args[1] = in_buf_size,
+		.args[2] = out_buf,
+		.args[3] = out_buf_size,
+		.arginfo = QCOM_SCM_ARGS(4, QCOM_SCM_RW, QCOM_SCM_VAL,
+					 QCOM_SCM_RW, QCOM_SCM_VAL),
+	};
+	struct qcom_scm_res res = { 0 };
+	int ret;
+
+	ret = qcom_scm_call(__scm->dev, &desc, &res);
+	if (response_type)
+		*response_type = res.result[0];
+	if (result)
+		*result = res.result[1];
+	if (data)
+		*data = res.result[2];
+
+	return ret;
+}
+
+int qcom_scm_invoke_smc_legacy(phys_addr_t in_buf, size_t in_buf_size,
+		phys_addr_t out_buf, size_t out_buf_size, int32_t *result,
+		u64 *response_type, unsigned int *data)
+{
+	return __qcom_scm_smcinvoke_invoke(QCOM_SCM_SMCINVOKE_INVOKE_LEGACY,
+			in_buf, in_buf_size, out_buf, out_buf_size,
+			result, response_type, data);
+}
+EXPORT_SYMBOL(qcom_scm_invoke_smc_legacy);
+
+int qcom_scm_invoke_smc(phys_addr_t in_buf, size_t in_buf_size,
+		phys_addr_t out_buf, size_t out_buf_size, int32_t *result,
+		u64 *response_type, unsigned int *data)
+{
+	return __qcom_scm_smcinvoke_invoke(QCOM_SCM_SMCINVOKE_INVOKE,
+			in_buf, in_buf_size, out_buf, out_buf_size,
+			result, response_type, data);
+}
+EXPORT_SYMBOL(qcom_scm_invoke_smc);
+
+int qcom_scm_invoke_callback_response(phys_addr_t out_buf, size_t out_buf_size,
+		int32_t *result, u64 *response_type, unsigned int *data)
+{
+	return __qcom_scm_smcinvoke_invoke(QCOM_SCM_SMCINVOKE_CB_RSP,
+			out_buf, out_buf_size, 0, 0, result, response_type, data);
+}
+EXPORT_SYMBOL(qcom_scm_invoke_callback_response);
+
+
+/* ---- shm bridge SCM calls (ported from msm-5.10) ---- */
+#define QCOM_SCM_MEMP_SHM_BRIDGE_ENABLE		0x1c
+#define QCOM_SCM_MEMP_SHM_BRIDGE_DELETE		0x1d
+#define QCOM_SCM_MEMP_SHM_BRIDGE_CREATE		0x1e
+
+int qcom_scm_enable_shm_bridge(void)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_MP,
+		.cmd = QCOM_SCM_MEMP_SHM_BRIDGE_ENABLE,
+		.owner = ARM_SMCCC_OWNER_SIP,
+	};
+	struct qcom_scm_res res = { 0 };
+	int ret;
+
+	ret = qcom_scm_call(__scm->dev, &desc, &res);
+
+	return ret ? : res.result[0];
+}
+EXPORT_SYMBOL(qcom_scm_enable_shm_bridge);
+
+int qcom_scm_delete_shm_bridge(u64 handle)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_MP,
+		.cmd = QCOM_SCM_MEMP_SHM_BRIDGE_DELETE,
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.args[0] = handle,
+		.arginfo = QCOM_SCM_ARGS(1, QCOM_SCM_VAL),
+	};
+
+	return qcom_scm_call(__scm ? __scm->dev : NULL, &desc, NULL);
+}
+EXPORT_SYMBOL(qcom_scm_delete_shm_bridge);
+
+int qcom_scm_create_shm_bridge(u64 pfn_and_ns_perm_flags,
+		u64 ipfn_and_s_perm_flags, u64 size_and_flags, u64 ns_vmids,
+		u64 *handle)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_MP,
+		.cmd = QCOM_SCM_MEMP_SHM_BRIDGE_CREATE,
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.args[0] = pfn_and_ns_perm_flags,
+		.args[1] = ipfn_and_s_perm_flags,
+		.args[2] = size_and_flags,
+		.args[3] = ns_vmids,
+		.arginfo = QCOM_SCM_ARGS(4, QCOM_SCM_VAL, QCOM_SCM_VAL,
+					 QCOM_SCM_VAL, QCOM_SCM_VAL),
+	};
+	struct qcom_scm_res res = { 0 };
+	int ret;
+
+	ret = qcom_scm_call(__scm->dev, &desc, &res);
+
+	if (handle)
+		*handle = res.result[1];
+
+	return ret ? : res.result[0];
+}
+EXPORT_SYMBOL(qcom_scm_create_shm_bridge);
+
+/* ---- vendor qseecom generic SCM call (ported from msm-5.10) ---- */
+int qcom_scm_qseecom_call(u32 cmd_id, struct qseecom_scm_desc *desc, bool retry)
+{
+	struct device *dev = __scm ? __scm->dev : NULL;
+	struct qcom_scm_desc _desc = {
+		.svc = (cmd_id & 0xff00) >> 8,
+		.cmd = (cmd_id & 0xff),
+		.owner = (cmd_id & 0x3f000000) >> 24,
+		.args[0] = desc->args[0],
+		.args[1] = desc->args[1],
+		.args[2] = desc->args[2],
+		.args[3] = desc->args[3],
+		.args[4] = desc->args[4],
+		.args[5] = desc->args[5],
+		.args[6] = desc->args[6],
+		.args[7] = desc->args[7],
+		.args[8] = desc->args[8],
+		.args[9] = desc->args[9],
+		.arginfo = desc->arginfo,
+	};
+	struct qcom_scm_res res = { 0 };
+	int ret;
+
+	/* 6.12's scm_smc_call() has no >noretry flag; both paths use the
+	 * normal call. */
+	ret = qcom_scm_call(dev, &_desc, &res);
+
+	desc->ret[0] = res.result[0];
+	desc->ret[1] = res.result[1];
+	desc->ret[2] = res.result[2];
+
+	return ret;
+}
+EXPORT_SYMBOL(qcom_scm_qseecom_call);
