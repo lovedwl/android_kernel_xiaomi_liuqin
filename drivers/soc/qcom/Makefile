@@ -45,3 +45,4 @@ obj-$(CONFIG_SENSORS_SSC) += sensors_ssc.o
 obj-$(CONFIG_QCOM_SMCINVOKE) += smcinvoke_mod.o
 smcinvoke_mod-y	+= smcinvoke_kernel.o smcinvoke.o
 obj-$(CONFIG_QCOM_MEM_BUF_STUB) += mem_buf_stub.o
+obj-$(CONFIG_ICNSS2) += icnss2/
