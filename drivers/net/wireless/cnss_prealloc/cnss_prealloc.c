@@ -149,26 +149,23 @@ static void cnss_pool_deinit(void)
  */
 static int cnss_pool_get_index(void *mem)
 {
-	struct page *page;
-	struct kmem_cache *cache;
+	size_t size;
 	int i;
 
 	if (!virt_addr_valid(mem))
 		return -EINVAL;
 
-	/* mem -> page -> cache */
-	page = virt_to_head_page(mem);
-	if (!page)
+	/*
+	 * 6.12: struct page no longer exposes slab_cache (split into struct
+	 * slab).  Every pool has a unique object size, so use ksize() to find
+	 * the pool the object belongs to.
+	 */
+	size = ksize(mem);
+	if (!size)
 		return -ENOENT;
 
-	cache = page->slab_cache;
-	if (!cache)
-		return -ENOENT;
-
-
-	/* Check if memory belongs to a pool */
 	for (i = 0; i < ARRAY_SIZE(cnss_pools); i++) {
-		if (cnss_pools[i].cache == cache)
+		if (cnss_pools[i].size == size)
 			return i;
 	}
 

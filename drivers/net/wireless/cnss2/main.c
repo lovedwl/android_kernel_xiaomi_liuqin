@@ -7,10 +7,10 @@
 #include <linux/delay.h>
 #include <linux/jiffies.h>
 #include <linux/module.h>
+#include <linux/panic_notifier.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
 #include <linux/of_gpio.h>
-#include <linux/pm_wakeup.h>
 #include <linux/reboot.h>
 #include <linux/rwsem.h>
 #include <linux/suspend.h>
@@ -3361,7 +3361,7 @@ out:
 static void cnss_remove_sysfs(struct cnss_plat_data *plat_priv)
 {
 	cnss_remove_sysfs_link(plat_priv);
-	devm_device_remove_group(&plat_priv->plat_dev->dev, &cnss_attr_group);
+	sysfs_remove_group(&plat_priv->plat_dev->dev.kobj, &cnss_attr_group);
 }
 
 static int cnss_event_work_init(struct cnss_plat_data *plat_priv)
@@ -3702,7 +3702,7 @@ out:
 	return ret;
 }
 
-static int cnss_remove(struct platform_device *plat_dev)
+static void cnss_remove(struct platform_device *plat_dev)
 {
 	struct cnss_plat_data *plat_priv = platform_get_drvdata(plat_dev);
 
@@ -3726,12 +3726,11 @@ static int cnss_remove(struct platform_device *plat_dev)
 	platform_set_drvdata(plat_dev, NULL);
 	plat_env = NULL;
 
-	return 0;
 }
 
 static struct platform_driver cnss_platform_driver = {
 	.probe  = cnss_probe,
-	.remove = cnss_remove,
+	.remove_new = cnss_remove,
 	.driver = {
 		.name = "cnss2",
 		.of_match_table = cnss_of_match_table,
