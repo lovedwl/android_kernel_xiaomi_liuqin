@@ -165,7 +165,7 @@ msm-display-$(CONFIG_DRM_MSM_DSI_7NM_PHY) += dsi/phy/dsi_phy_7nm.o
 msm-y += $(adreno-y)
 msm-$(CONFIG_DRM_MSM_KMS) += $(msm-display-y)
 
-obj-$(CONFIG_DRM_MSM)	+= msm.o
+obj-$(CONFIG_DRM_MSM_MAINLINE)	+= msm.o
 
 ifeq (y,$(CONFIG_DRM_MSM_VALIDATE_XML))
 	headergen-opts += --validate

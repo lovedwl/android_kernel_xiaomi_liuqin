@@ -4,6 +4,7 @@
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
  */
 
+#include <linux/pinctrl/consumer.h>
 #include <linux/clk.h>
 #include <linux/pm_runtime.h>
 #include "dp_power.h"

@@ -323,6 +323,10 @@ config ARCH_PENSANDO
 	  cores for a minimal latency/jitter datapath, and network
 	  interfaces up to 200 Gb/s.
 
+config ARCH_WAIPIO
+	bool "Qualcomm SM8450 (waipio) display techpack support"
+	depends on ARCH_QCOM
+
 config ARCH_QCOM
 	bool "Qualcomm Platforms"
 	select GPIOLIB

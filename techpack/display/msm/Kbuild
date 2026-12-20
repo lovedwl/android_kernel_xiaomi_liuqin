@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 
+ifeq ($(DISPLAY_ROOT),)
+DISPLAY_ROOT := $(srctree)/techpack/display
+endif
+
 KDIR := $(TOP)/kernel_platform/msm-kernel
 
 ifeq ($(CONFIG_ARCH_WAIPIO), y)
@@ -52,8 +56,8 @@ LINUX_INC +=	-Iinclude/linux \
 
 LINUX_INC +=	-I$(DISPLAY_ROOT) \
 	-I$(DISPLAY_ROOT)/include \
-	-I$(KERNEL_ROOT)/drivers/clk/qcom \
-	-I$(KERNEL_SRC)/drivers/clk/qcom \
+	-I$(srctree)/drivers/clk/qcom \
+	-I$(srctree)/drivers/clk/qcom \
 	-I$(DISPLAY_ROOT)/include/linux \
 	-I$(DISPLAY_ROOT)/rotator \
 	-I$(DISPLAY_ROOT)/msm \
@@ -75,6 +79,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
 KBUILD_CPPFLAGS += $(CDEFINES)
 
 ccflags-y += $(LINUX_INC)
+ccflags-y += -Wno-error=unused-variable -Wno-error=maybe-uninitialized -Wno-error=format
 
 ifeq ($(call cc-option-yn, -Wmaybe-uninitialized),y)
 EXTRA_CFLAGS += -Wmaybe-uninitialized

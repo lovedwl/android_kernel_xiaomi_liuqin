@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Config symbols used by the Qualcomm display techpack (5.10 vendor names).
+# CONFIG_DRM_MSM is the (mainline-named) symbol the techpack gates on; the
+# mainline MSM DRM driver is disabled for this device and uses
+# CONFIG_DRM_MSM_MAINLINE instead.
+
+config DRM_MSM_SDE
+	bool "MSM DRM SDE display"
+
+config DRM_MSM_DP_MST
+	bool "MSM DRM DP MST"
+
+config DRM_MSM_DP_USBPD_LEGACY
+	bool "MSM DRM DP USBPD legacy"
+
+config DSI_PARSER
+	bool "DSI parser"
+
+config QCOM_MDSS_PLL
+	bool "Qualcomm MDSS PLL"
+
+config DRM_SDE_RSC
+	bool "SDE RSC"
+
+config DRM_SDE_WB
+	bool "SDE WB"
+
+config DRM_SDE_VM
+	bool "SDE VM"
+
+config MSM_MMRM
+	tristate "MSM multimedia ring manager (MMRM)"
+
+config MSM_SDE_ROTATOR
+	bool "SDE rotator"
+
+config HDCP_QSEECOM
+	bool "HDCP over qseecom"
+
+config MSM_EXT_DISPLAY
+	bool "MSM external display"
+
+config GKI_DISPLAY
+	bool "GKI display build"
