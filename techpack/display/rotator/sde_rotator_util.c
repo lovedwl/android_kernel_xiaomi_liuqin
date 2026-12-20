@@ -5,7 +5,6 @@
  */
 #define pr_fmt(fmt)	"%s: " fmt, __func__
 
-#include <linux/qcom-dma-mapping.h>
 #include <linux/dma-mapping.h>
 #include <linux/errno.h>
 #include <linux/file.h>
@@ -24,6 +23,15 @@
 #include <linux/videodev2.h>
 #include <media/mmm_color_fmt.h>
 #include <linux/ion.h>
+
+/*
+ * 6.12: this vendor dma-buf attribute (from linux/qcom-dma-mapping.h) has
+ * no mainline equivalent; lazy unmap is not implemented upstream, so the
+ * bit is simply ignored by the mainline dma-buf/IOMMU code.
+ */
+#ifndef DMA_ATTR_DELAYED_UNMAP
+#define DMA_ATTR_DELAYED_UNMAP	(1UL << 10)
+#endif
 
 #include "sde_rotator_util.h"
 #include "sde_rotator_smmu.h"

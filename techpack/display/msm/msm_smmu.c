@@ -20,9 +20,8 @@
 #include <linux/module.h>
 #include <linux/of_platform.h>
 #include <linux/pm_runtime.h>
-#include <linux/qcom-dma-mapping.h>
-#include <linux/msm_dma_iommu_mapping.h>
 #include <linux/dma-mapping.h>
+#include <linux/dma-map-ops.h>
 #include <linux/qcom-iommu-util.h>
 
 #include <soc/qcom/secure_buffer.h>
@@ -55,6 +54,15 @@ struct msm_smmu_domain {
 
 #define to_msm_smmu(x) container_of(x, struct msm_smmu, base)
 #define msm_smmu_to_client(smmu) (smmu->client)
+
+/*
+ * 6.12: the vendor msm_dma_iommu_mapping lazy-unmap bookkeeping does not
+ * exist in mainline; buffers are unmapped when their dma-buf attachment
+ * is detached, so there is nothing to flush here.
+ */
+static inline void msm_dma_unmap_all_for_dev(struct device *dev)
+{
+}
 
 /* Serialization lock for smmu_list */
 static DEFINE_MUTEX(smmu_list_lock);
@@ -135,16 +143,16 @@ static int msm_enable_smmu_translations(struct msm_mmu *mmu)
 {
 	struct msm_smmu *smmu = to_msm_smmu(mmu);
 	struct msm_smmu_client *client = msm_smmu_to_client(smmu);
-	int ret = 0;
 
 	if (!client || !client->domain)
 		return -ENODEV;
 
-	ret = qcom_iommu_enable_s1_translation(client->domain);
-	if (ret)
-		DRM_ERROR("enable iommu s1 translations failed:%d\n", ret);
-
-	return ret;
+	/*
+	 * 6.12: the vendor qcom_iommu_enable_s1_translation() hook does not
+	 * exist in mainline; stage 1 translation is always enabled for a
+	 * domain attached through the mainline arm-smmu driver.
+	 */
+	return 0;
 }
 #else
 static int msm_smmu_set_attribute(struct msm_mmu *mmu,
@@ -193,7 +201,7 @@ static int msm_smmu_one_to_one_map(struct msm_mmu *mmu, uint32_t iova,
 		return -ENODEV;
 
 	ret = iommu_map(client->domain, dest_address, dest_address,
-			size, prot);
+			size, prot, GFP_KERNEL);
 	if (ret)
 		pr_err("smmu map failed\n");
 
@@ -209,7 +217,7 @@ static int msm_smmu_map(struct msm_mmu *mmu, uint64_t iova,
 
 	if (sgt && sgt->sgl) {
 		ret = iommu_map_sg(client->domain, iova, sgt->sgl,
-				sgt->orig_nents, prot);
+				sgt->orig_nents, prot, GFP_KERNEL);
 		WARN_ON((int)ret < 0);
 		DRM_DEBUG("%pad/0x%x/0x%x/\n", &sgt->sgl->dma_address,
 				sgt->sgl->dma_length, prot);
@@ -569,7 +577,7 @@ static int msm_smmu_probe(struct platform_device *pdev)
 	return ret;
 }
 
-static int msm_smmu_remove(struct platform_device *pdev)
+static void msm_smmu_remove(struct platform_device *pdev)
 {
 	struct msm_smmu_client *client;
 	struct msm_smmu_client *curr, *next;
@@ -585,8 +593,6 @@ static int msm_smmu_remove(struct platform_device *pdev)
 		}
 	}
 	mutex_unlock(&smmu_list_lock);
-
-	return 0;
 }
 
 static struct platform_driver msm_smmu_driver = {

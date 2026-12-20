@@ -40,6 +40,12 @@
 #include <linux/kthread.h>
 #include <linux/version.h>
 
+#include <linux/vmalloc.h>
+#include <linux/delay.h>
+#include <drm/drm_framebuffer.h>
+#include <drm/drm_edid.h>
+#include <drm/drm_crtc.h>
+#include <drm/drm_connector.h>
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_plane_helper.h>
@@ -50,6 +56,15 @@
 #include <drm/drm_gem.h>
 #include <drm/display/drm_dsc.h>
 #include <drm/drm_bridge.h>
+
+/*
+ * 6.12: this vendor dma-buf attribute (from linux/qcom-dma-mapping.h) has
+ * no mainline equivalent; lazy unmap is not implemented upstream, so the
+ * bit is simply ignored by the mainline dma-buf/IOMMU code.
+ */
+#ifndef DMA_ATTR_DELAYED_UNMAP
+#define DMA_ATTR_DELAYED_UNMAP	(1UL << 10)
+#endif
 
 #include "sde_power_handle.h"
 
@@ -1218,7 +1233,6 @@ void *msm_gem_prime_vmap(struct drm_gem_object *obj);
 void msm_gem_prime_vunmap(struct drm_gem_object *obj, void *vaddr);
 vm_fault_t msm_gem_fault(struct vm_fault *vmf);
 #endif
-int msm_gem_prime_mmap(struct drm_gem_object *obj, struct vm_area_struct *vma);
 struct drm_gem_object *msm_gem_prime_import_sg_table(struct drm_device *dev,
 		struct dma_buf_attachment *attach, struct sg_table *sg);
 int msm_gem_prime_pin(struct drm_gem_object *obj);

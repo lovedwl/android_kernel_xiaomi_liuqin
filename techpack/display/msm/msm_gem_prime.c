@@ -23,7 +23,6 @@
 
 #include <drm/drm_drv.h>
 
-#include <linux/qcom-dma-mapping.h>
 #include <linux/dma-buf.h>
 #include <linux/version.h>
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0))
@@ -62,17 +61,6 @@ void msm_gem_prime_vunmap(struct drm_gem_object *obj, void *vaddr)
 #endif
 {
 	msm_gem_put_vaddr(obj);
-}
-
-int msm_gem_prime_mmap(struct drm_gem_object *obj, struct vm_area_struct *vma)
-{
-	int ret;
-
-	ret = drm_gem_mmap_obj(obj, obj->size, vma);
-	if (ret < 0)
-		return ret;
-
-	return msm_gem_mmap_obj(vma->vm_private_data, vma);
 }
 
 struct drm_gem_object *msm_gem_prime_import_sg_table(struct drm_device *dev,

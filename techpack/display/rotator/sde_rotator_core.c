@@ -16,7 +16,7 @@
 #include <linux/debugfs.h>
 #include <linux/regulator/consumer.h>
 #include <linux/dma-direction.h>
-#include <linux/qcom_scm.h>
+#include <linux/firmware/qcom/qcom_scm.h>
 #include <soc/qcom/secure_buffer.h>
 #include <asm/cacheflush.h>
 #include <uapi/linux/sched/types.h>
@@ -36,6 +36,17 @@
 
 /* Rotator device id to be used in SCM call */
 #define SDE_ROTATOR_DEVICE	21
+
+/*
+ * 6.12: the vendor SCM call that switches the secure vmid of a device does
+ * not exist in the mainline SCM driver; report it as unsupported so that
+ * secure camera sessions stay disabled instead of misbehaving.
+ */
+static inline int qcom_scm_mem_protect_sd_ctrl(u32 dev_id, phys_addr_t addr,
+					       u64 size, u32 vmid)
+{
+	return -EOPNOTSUPP;
+}
 
 /*
  * SCM call function id to be used for switching between secure and non
