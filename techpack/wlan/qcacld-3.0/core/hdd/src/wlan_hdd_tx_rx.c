@@ -1578,7 +1578,7 @@ QDF_STATUS hdd_mon_rx_packet_cbk(void *context, qdf_nbuf_t rxbuf)
 			 * This is the last packet on the chain
 			 * Scheduling rx sirq
 			 */
-			rxstat = netif_rx_ni(skb);
+			rxstat = netif_rx(skb);
 		}
 
 		if (NET_RX_SUCCESS == rxstat)
@@ -2209,7 +2209,7 @@ QDF_STATUS hdd_rx_deliver_to_stack(struct hdd_adapter *adapter,
 
 	adapter->hdd_stats.tx_rx_stats.rx_non_aggregated++;
 	hdd_ctx->no_rx_offload_pkt_cnt++;
-	netif_status = netif_rx_ni(skb);
+	netif_status = netif_rx(skb);
 
 	if (netif_status == NET_RX_SUCCESS)
 		status = QDF_STATUS_SUCCESS;
@@ -2318,7 +2318,7 @@ QDF_STATUS hdd_rx_deliver_to_stack(struct hdd_adapter *adapter,
 		 * qcacld-3.0: Do netif_rx_ni() for frames received before
 		 * peer assoc
 		 */
-		netif_status = netif_rx_ni(skb);
+		netif_status = netif_rx(skb);
 	} else { /* NAPI Context */
 		netif_status = netif_receive_skb(skb);
 	}
@@ -2377,7 +2377,7 @@ QDF_STATUS hdd_rx_deliver_to_stack(struct hdd_adapter *adapter,
 		 * qcacld-3.0: Do netif_rx_ni() for frames received before
 		 * peer assoc
 		 */
-		netif_status = netif_rx_ni(skb);
+		netif_status = netif_rx(skb);
 	} else { /* NAPI Context */
 		netif_status = netif_receive_skb(skb);
 	}
@@ -3347,7 +3347,7 @@ void hdd_send_rps_ind(struct hdd_adapter *adapter)
 			  i, rps_data.cpu_map_list[i]);
 	}
 
-	strlcpy(rps_data.ifname, adapter->dev->name,
+	strscpy(rps_data.ifname, adapter->dev->name,
 			sizeof(rps_data.ifname));
 	wlan_hdd_send_svc_nlink_msg(hdd_ctxt->radio_index,
 				WLAN_SVC_RPS_ENABLE_IND,
@@ -3393,7 +3393,7 @@ void hdd_send_rps_disable_ind(struct hdd_adapter *adapter)
 
 	qdf_mem_zero(&rps_data.cpu_map_list, sizeof(rps_data.cpu_map_list));
 
-	strlcpy(rps_data.ifname, adapter->dev->name, sizeof(rps_data.ifname));
+	strscpy(rps_data.ifname, adapter->dev->name, sizeof(rps_data.ifname));
 	wlan_hdd_send_svc_nlink_msg(hdd_ctxt->radio_index,
 				    WLAN_SVC_RPS_ENABLE_IND,
 				    &rps_data, sizeof(rps_data));

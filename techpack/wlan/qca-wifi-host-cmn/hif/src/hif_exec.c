@@ -19,6 +19,7 @@
 
 #include <hif_exec.h>
 #include <ce_main.h>
+#include <linux/version.h>
 #include "qdf_module.h"
 #include "qdf_net_if.h"
 /* mapping NAPI budget 0 to internal budget 0
@@ -725,8 +726,13 @@ static struct hif_exec_context *hif_exec_napi_create(uint32_t scale)
 	ctx->exec_ctx.inited = true;
 	ctx->exec_ctx.scale_bin_shift = scale;
 	qdf_net_if_create_dummy_if((struct qdf_net_if *)&ctx->netdev);
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+	netif_napi_add_weight(&(ctx->netdev), &(ctx->napi), hif_exec_poll,
+			      QCA_NAPI_BUDGET);
+#else
 	netif_napi_add(&(ctx->netdev), &(ctx->napi), hif_exec_poll,
 		       QCA_NAPI_BUDGET);
+#endif
 	napi_enable(&ctx->napi);
 
 	return &ctx->exec_ctx;

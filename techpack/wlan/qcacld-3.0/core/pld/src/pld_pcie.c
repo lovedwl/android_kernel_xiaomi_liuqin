@@ -969,7 +969,7 @@ int pld_pcie_get_soc_info(struct device *dev, struct pld_soc_info *info)
 	info->board_id = cnss_info.board_id;
 	info->soc_id = cnss_info.soc_id;
 	info->fw_version = cnss_info.fw_version;
-	strlcpy(info->fw_build_timestamp, cnss_info.fw_build_timestamp,
+	strscpy(info->fw_build_timestamp, cnss_info.fw_build_timestamp,
 		sizeof(info->fw_build_timestamp));
 	info->device_version.family_number =
 		cnss_info.device_version.family_number;
@@ -983,8 +983,8 @@ int pld_pcie_get_soc_info(struct device *dev, struct pld_soc_info *info)
 		info->dev_mem_info[i].start = cnss_info.dev_mem_info[i].start;
 		info->dev_mem_info[i].size = cnss_info.dev_mem_info[i].size;
 	}
-	strlcpy(info->fw_build_id, cnss_info.fw_build_id,
-		sizeof(info->fw_build_id));
+	/* cnss2 in this tree does not export a fw_build_id */
+	info->fw_build_id[0] = '\0';
 
 	return 0;
 }
@@ -1036,27 +1036,14 @@ void pld_pcie_device_self_recovery(struct device *dev,
 }
 
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0))
+/*
+ * The cnss2 platform driver in this tree does not provide a WFC mode
+ * control interface, so the mode cannot be forwarded to the FW.
+ */
 int pld_pcie_set_wfc_mode(struct device *dev,
 			  enum pld_wfc_mode wfc_mode)
 {
-	struct cnss_wfc_cfg cfg;
-	int ret;
-
-	switch (wfc_mode) {
-	case PLD_WFC_MODE_OFF:
-		cfg.mode = CNSS_WFC_MODE_OFF;
-		break;
-	case PLD_WFC_MODE_ON:
-		cfg.mode = CNSS_WFC_MODE_ON;
-		break;
-	default:
-		ret = -EINVAL;
-		goto out;
-	}
-
-	ret = cnss_set_wfc_mode(dev, cfg);
-out:
-	return ret;
+	return -EOPNOTSUPP;
 }
 #endif
 #endif

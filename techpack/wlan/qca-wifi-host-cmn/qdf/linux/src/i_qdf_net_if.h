@@ -42,11 +42,17 @@ struct qdf_net_if;
 static inline QDF_STATUS
 __qdf_net_if_create_dummy_if(struct qdf_net_if *nif)
 {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+	init_dummy_netdev((struct net_device *)nif);
+
+	return QDF_STATUS_SUCCESS;
+#else
 	int ret;
 
 	ret = init_dummy_netdev((struct net_device *)nif);
 
 	return qdf_status_from_os_return(ret);
+#endif
 }
 
 /**

@@ -29,6 +29,7 @@
 #include "qdf_event.h"
 #include "qdf_mc_timer.h"
 #include "qdf_timer.h"
+#include <linux/kthread.h>
 #include <qdf_module.h>
 
 struct qdf_evt_node {
@@ -387,10 +388,21 @@ qdf_export_symbol(qdf_event_list_destroy);
 
 QDF_STATUS qdf_exit_thread(QDF_STATUS status)
 {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+	/*
+	 * do_exit() is not exported to modules anymore, use the kthread
+	 * specific version that reports @status back to kthread_stop().
+	 */
+	if (status == QDF_STATUS_SUCCESS)
+		kthread_exit(0);
+	else
+		kthread_exit(SIGKILL);
+#else
 	if (status == QDF_STATUS_SUCCESS)
 		do_exit(0);
 	else
 		do_exit(SIGKILL);
+#endif
 
 	return QDF_STATUS_SUCCESS;
 }

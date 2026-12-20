@@ -7106,7 +7106,7 @@ __wlan_hdd_cfg80211_get_wifi_info(struct wiphy *wiphy,
 
 	if (tb_vendor[QCA_WLAN_VENDOR_ATTR_WIFI_INFO_DRIVER_VERSION]) {
 		hdd_debug("Rcvd req for Driver version");
-		strlcpy(driver_version, QWLAN_VERSIONSTR,
+		strscpy(driver_version, QWLAN_VERSIONSTR,
 			sizeof(driver_version));
 		skb_len += strlen(driver_version) + 1;
 		count++;
@@ -19705,11 +19705,14 @@ static int __wlan_hdd_cfg80211_change_iface(struct wiphy *wiphy,
 				 * a randomized MAC address of the
 				 * form 02:1A:11:Fx:xx:xx
 				 */
-				get_random_bytes(&ndev->dev_addr[3], 3);
-				ndev->dev_addr[0] = 0x02;
-				ndev->dev_addr[1] = 0x1A;
-				ndev->dev_addr[2] = 0x11;
-				ndev->dev_addr[3] |= 0xF0;
+				u8 bssid[ETH_ALEN];
+
+				get_random_bytes(&bssid[3], ETH_ALEN - 3);
+				bssid[0] = 0x02;
+				bssid[1] = 0x1A;
+				bssid[2] = 0x11;
+				bssid[3] |= 0xF0;
+				eth_hw_addr_set(ndev, bssid);
 				memcpy(adapter->mac_addr.bytes, ndev->dev_addr,
 				       QDF_MAC_ADDR_SIZE);
 				pr_info("wlan: Generated HotSpot BSSID "
@@ -20293,7 +20296,8 @@ static int wlan_hdd_cfg80211_add_key(struct wiphy *wiphy,
 
 	return errno;
 }
-#elif defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT)
+#elif defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT) || \
+	(LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
 static int wlan_hdd_cfg80211_add_key(struct wiphy *wiphy,
 				     struct net_device *ndev,
 				     int link_id, u8 key_index, bool pairwise,
@@ -20457,7 +20461,8 @@ static int wlan_hdd_cfg80211_get_key(struct wiphy *wiphy,
 
 	return errno;
 }
-#elif defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT)
+#elif defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT) || \
+	(LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
 static int wlan_hdd_cfg80211_get_key(struct wiphy *wiphy,
 				     struct net_device *ndev,
 				     int link_id, u8 key_index, bool pairwise,
@@ -20574,7 +20579,8 @@ static int wlan_hdd_cfg80211_del_key(struct wiphy *wiphy,
 
 	return errno;
 }
-#elif defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT)
+#elif defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT) || \
+	(LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
 static int wlan_hdd_cfg80211_del_key(struct wiphy *wiphy,
 				     struct net_device *dev,
 				     int link_id, u8 key_index,
@@ -20731,7 +20737,8 @@ static int wlan_hdd_cfg80211_set_default_key(struct wiphy *wiphy,
 
 	return errno;
 }
-#elif defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT)
+#elif defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT) || \
+	(LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
 static int wlan_hdd_cfg80211_set_default_key(struct wiphy *wiphy,
 					     struct net_device *ndev,
 					     int link_id, u8 key_index,
@@ -20808,7 +20815,8 @@ static int wlan_hdd_cfg80211_set_default_beacon_key(struct wiphy *wiphy,
 
 	return errno;
 }
-#elif defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT)
+#elif defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT) || \
+	(LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
 static int wlan_hdd_cfg80211_set_default_beacon_key(struct wiphy *wiphy,
 						    struct net_device *ndev,
 						    int link_id, u8 key_index)
@@ -21156,7 +21164,8 @@ static int wlan_hdd_set_default_mgmt_key(struct wiphy *wiphy,
 
 	return errno;
 }
-#elif defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT)
+#elif defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT) || \
+	(LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
 static int wlan_hdd_set_default_mgmt_key(struct wiphy *wiphy,
 					 struct net_device *netdev,
 					 int link_id, u8 key_index)
@@ -22945,7 +22954,8 @@ __wlan_hdd_cfg80211_set_ap_channel_width(struct wiphy *wiphy,
  *
  * Return: 0 for success, non-zero for failure
  */
-#ifdef CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT
+#if defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT) || \
+	(LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
 static int
 wlan_hdd_cfg80211_set_ap_channel_width(struct wiphy *wiphy,
 				       struct net_device *dev,
@@ -23281,6 +23291,7 @@ static int __wlan_hdd_cfg80211_set_mon_ch(struct wiphy *wiphy,
  * Return: 0 success or error code on failure.
  */
 static int wlan_hdd_cfg80211_set_mon_ch(struct wiphy *wiphy,
+				       struct net_device *dev,
 				       struct cfg80211_chan_def *chandef)
 {
 	struct osif_psoc_sync *psoc_sync;
@@ -24207,7 +24218,8 @@ static int __wlan_hdd_cfg80211_get_channel(struct wiphy *wiphy,
  *
  * Return: 0 for success, non zero for failure
  */
-#ifdef CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT
+#if defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT) || \
+	(LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
 static int wlan_hdd_cfg80211_get_channel(struct wiphy *wiphy,
 					 struct wireless_dev *wdev,
 					 unsigned int link_id,
@@ -24394,7 +24406,8 @@ configure_fw:
 	return errno;
 }
 
-#ifdef CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT
+#if defined(CFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT) || \
+	(LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
 static int wlan_hdd_cfg80211_set_bitrate_mask(struct wiphy *wiphy,
 					      struct net_device *netdev,
 					      unsigned int link_id,

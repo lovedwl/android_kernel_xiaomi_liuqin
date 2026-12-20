@@ -43,6 +43,10 @@
 #include <pld_common.h>
 #include <qdf_crypto.h>
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+#include <linux/skbuff_ref.h>
+#endif
+
 #if defined(FEATURE_TSO)
 #include <net/ipv6.h>
 #include <linux/ipv6.h>

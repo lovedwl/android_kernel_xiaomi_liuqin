@@ -72,7 +72,11 @@ static void *get_hif_hdl_from_file(struct file *file)
 {
 	struct hif_opaque_softc *scn;
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+	scn = (struct hif_opaque_softc *)pde_data(file_inode(file));
+#else
 	scn = (struct hif_opaque_softc *)PDE_DATA(file_inode(file));
+#endif
 	return (void *)scn;
 }
 

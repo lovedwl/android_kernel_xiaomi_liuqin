@@ -86,7 +86,7 @@ __qdf_zalloc_atomic(const size_t size, const char *func, const uint16_t line)
 	return ptr;
 }
 
-static void __qdf_free(const void *ptr)
+static void __qdf_talloc_os_free(const void *ptr)
 {
 	qdf_mem_kmalloc_dec(__qdf_alloc_size(ptr));
 
@@ -128,7 +128,7 @@ static void qdf_talloc_parent_meta_free(struct qdf_talloc_parent_meta *pmeta)
 {
 	qdf_ht_remove(&pmeta->entry);
 	qdf_list_destroy(&pmeta->children);
-	__qdf_free(pmeta);
+	__qdf_talloc_os_free(pmeta);
 }
 
 static struct qdf_talloc_parent_meta *
@@ -354,7 +354,7 @@ void *__qdf_talloc_fl(const void *parent, const size_t size,
 	qdf_spin_unlock_bh(&__qdf_talloc_meta_lock);
 
 	if (QDF_IS_STATUS_ERROR(status)) {
-		__qdf_free(header);
+		__qdf_talloc_os_free(header);
 		return NULL;
 	}
 
@@ -414,7 +414,7 @@ void __qdf_tfree_fl(void *ptr, const char *func, const uint16_t line)
 	qdf_talloc_meta_remove(header, func, line);
 	qdf_spin_unlock_bh(&__qdf_talloc_meta_lock);
 
-	__qdf_free(header);
+	__qdf_talloc_os_free(header);
 }
 qdf_export_symbol(__qdf_tfree_fl);
 
