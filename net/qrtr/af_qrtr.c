@@ -578,12 +578,20 @@ static struct sk_buff *qrtr_alloc_ctrl_packet(struct qrtr_ctrl_pkt **pkt,
  *
  * The specified endpoint must have the xmit function pointer set on call.
  */
-int qrtr_endpoint_register(struct qrtr_endpoint *ep, unsigned int nid)
+int qrtr_endpoint_register(struct qrtr_endpoint *ep, unsigned int net_id,
+			   bool rt, struct qrtr_array *no_wake)
 {
 	struct qrtr_node *node;
+	unsigned int nid = net_id;
 
 	if (!ep || !ep->xmit)
 		return -EINVAL;
+
+	/* The vendor API passes a network-cluster id; single-cluster to
+	 * mainline node-id mapping: QRTR_EP_NET_ID_AUTO means auto node id.
+	 */
+	if (net_id == QRTR_EP_NET_ID_AUTO)
+		nid = QRTR_EP_NID_AUTO;
 
 	node = kzalloc(sizeof(*node), GFP_KERNEL);
 	if (!node)
@@ -608,6 +616,69 @@ int qrtr_endpoint_register(struct qrtr_endpoint *ep, unsigned int nid)
 	return 0;
 }
 EXPORT_SYMBOL_GPL(qrtr_endpoint_register);
+
+/**
+ * qrtr_peek_pkt_size() - Peek into the packet header to get potential pkt size
+ */
+int qrtr_peek_pkt_size(const void *data)
+{
+	const struct qrtr_hdr_v1 *v1;
+	const struct qrtr_hdr_v2 *v2;
+	unsigned int hdrlen;
+	unsigned int size;
+	unsigned int ver;
+
+	ver = *(u8 *)data;
+
+	switch (ver) {
+	case QRTR_PROTO_VER_1:
+		v1 = data;
+		hdrlen = sizeof(*v1);
+		size = le32_to_cpu(v1->size);
+		break;
+	case QRTR_PROTO_VER_2:
+		v2 = data;
+		hdrlen = sizeof(*v2) + v2->optlen;
+		size = le32_to_cpu(v2->size);
+		break;
+	default:
+		pr_err("qrtr: Invalid version %d\n", ver);
+		return -EINVAL;
+	}
+
+	return ALIGN(size, 4) + hdrlen;
+}
+EXPORT_SYMBOL_GPL(qrtr_peek_pkt_size);
+
+void qrtr_print_wakeup_reason(const void *data)
+{
+	const struct qrtr_hdr_v1 *v1;
+	const struct qrtr_hdr_v2 *v2;
+	unsigned int ver;
+
+	ver = *(u8 *)data;
+	switch (ver) {
+	case QRTR_PROTO_VER_1:
+		v1 = data;
+		pr_info("qrtr wakeup: src[0x%x:0x%x] dst[0x%x:0x%x]\n",
+			le32_to_cpu(v1->src_node_id),
+			le32_to_cpu(v1->src_port_id),
+			le32_to_cpu(v1->dst_node_id),
+			le32_to_cpu(v1->dst_port_id));
+		break;
+	case QRTR_PROTO_VER_2:
+		v2 = data;
+		pr_info("qrtr wakeup: src[0x%x:0x%x] dst[0x%x:0x%x]\n",
+			le16_to_cpu(v2->src_node_id),
+			le16_to_cpu(v2->src_port_id),
+			le16_to_cpu(v2->dst_node_id),
+			le16_to_cpu(v2->dst_port_id));
+		break;
+	default:
+		break;
+	}
+}
+EXPORT_SYMBOL_GPL(qrtr_print_wakeup_reason);
 
 /**
  * qrtr_endpoint_unregister - unregister endpoint

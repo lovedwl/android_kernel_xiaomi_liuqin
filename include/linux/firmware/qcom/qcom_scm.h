@@ -107,11 +107,14 @@ struct qcom_scm_pas_context {
 
 int qcom_scm_pas_init_image(u32 pas_id, const void *metadata, size_t size,
 			    struct qcom_scm_pas_context *ctx);
+int qcom_scm_pas_init_image_phys(u32 pas_id, dma_addr_t metadata);
 void qcom_pas_metadata_release(struct qcom_scm_pas_context *ctx);
 int qcom_scm_pas_mem_setup(u32 pas_id, phys_addr_t addr, phys_addr_t size);
 int qcom_scm_pas_auth_and_reset(u32 pas_id);
 int qcom_scm_pas_shutdown(u32 pas_id);
+int qcom_scm_pas_shutdown_retry(u32 pas_id);
 bool qcom_scm_pas_supported(u32 pas_id);
+void *qcom_get_scm_device(void);
 
 int qcom_scm_io_readl(phys_addr_t addr, unsigned int *val);
 int qcom_scm_io_writel(phys_addr_t addr, unsigned int val);
@@ -172,6 +175,7 @@ bool qcom_scm_lmh_dcvsh_available(void);
 int qcom_scm_gpu_init_regs(u32 gpu_req);
 
 int qcom_scm_shm_bridge_enable(void);
+int qcom_scm_get_sec_dump_state(u32 *dump_state);
 int qcom_scm_shm_bridge_create(struct device *dev, u64 pfn_and_ns_perm_flags,
 			       u64 ipfn_and_s_perm_flags, u64 size_and_flags,
 			       u64 ns_vmids, u64 *handle);

@@ -316,9 +316,83 @@ config QCOM_SMCINVOKE
 config QCOM_MEM_BUF_STUB
 	bool "Qualcomm mem_buf helper stub (6.12 port)"
 	default y
+	depends on !QCOM_MEM_BUF_DEV
 	help
 	  Stand-in for the Qualcomm mem_buf dma-buf helpers used by qseecom and
 	  smcinvoke.  The real mem_buf needs the vendor Gunyah stack, which is
 	  not present in mainline 6.12.
 
+source "drivers/soc/qcom/mem_buf/Kconfig"
 source "drivers/soc/qcom/icnss2/Kconfig"
+
+config QCOM_QDSS_BRIDGE
+	tristate "Configure bridge driver for QTI/Qualcomm Technologies, Inc. MDM"
+	depends on MHI_BUS
+	help
+	  The driver will help route diag traffic from modem side over the QDSS
+	  sub-system to USB on APSS side. The driver acts as a bridge between the
+	  MHI and USB interface.
+	  If unsure, say N.
+
+config QCOM_DCC_V2
+	tristate "Qualcomm Technologies Data Capture and Compare engine support for V2"
+	help
+	  This option enables driver for Data Capture and Compare engine. DCC
+	  driver provides interface to configure DCC block and read back
+	  captured data from DCC's internal SRAM.
+
+config QCOM_LOGBUF_VENDOR_HOOKS
+	tristate "QTI Logbuf Vendor Hooks Support"
+	depends on ANDROID_VENDOR_HOOKS
+	help
+	  This enables to keep copy of initial log_buf of minimum 512KB from
+	  bootup. It can help in debugging issues which are manifestation of
+	  failure during initial bootup.
+
+config QCOM_RAMDUMP
+	tristate "Qualcomm Technologies, Inc. Ramdump driver"
+	default n
+	help
+	  This option enables the QTI ramdump driver. The ramdump driver
+	  provides APIs to collect ramdumps which can be extracted from
+	  userspace.
+
+config MSM_CDSP_LOADER
+	tristate "CDSP loader support"
+	help
+	  This enables the CDSP loader driver that loads the CDSP
+	  firmware images and brings the compute DSP out of reset.
+
+config QCOM_CDSP_RM
+	tristate "CDSP request manager"
+	depends on RPMSG
+	help
+	  This driver serves CDSP requests for CPU L3 clock and CPU QoS.
+
+config QCOM_GLINK_PKT
+	tristate "Enable device interface for GLINK packet channels"
+	depends on RPMSG_QCOM_GLINK_SMEM
+	help
+	  G-link packet driver provides the interface for the userspace
+	  clients to communicate over G-Link via device nodes.
+
+config QCOM_GLINK
+	tristate "GLINK Probe Helper"
+	depends on RPMSG_QCOM_GLINK_SMEM
+	help
+	  This enables the GLINK Probe module which sets up the transports
+	  for all edges present in the device.
+
+config QCOM_SMP2P_SLEEPSTATE
+	tristate "SMP2P Sleepstate notifier"
+	depends on QCOM_SMP2P
+	help
+	  When this option is enabled, notifications are sent to remote procs
+	  for the power state changes on the local processor.
+
+config PDR_INDICATION_NOTIF_TIMEOUT
+	int "PDR indication notification timeout in ms"
+	default 9000
+	help
+	  Time to wait for the ack of an indication notification before
+	  timing out.

@@ -11,9 +11,11 @@
 #include <linux/completion.h>
 #include <linux/cpumask.h>
 #include <linux/dma-mapping.h>
+#include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/export.h>
 #include <linux/firmware/qcom/qcom_scm.h>
+#include <linux/sched.h>
 #include <soc/qcom/qseecom_scm.h>
 #include <linux/firmware/qcom/qcom_tzmem.h>
 #include <linux/init.h>
@@ -781,6 +783,101 @@ disable_clk:
 EXPORT_SYMBOL_GPL(qcom_scm_pas_shutdown);
 
 /**
+ * qcom_scm_pas_shutdown_retry() - Shut down the remote processor, with retries
+ * @pas_id: peripheral id
+ */
+int qcom_scm_pas_shutdown_retry(u32 pas_id)
+{
+	int ret;
+	int retry_num = 0;
+
+	ret = qcom_scm_pas_shutdown(pas_id);
+	if (!ret)
+		return ret;
+
+	pr_err("PAS Shutdown: First call to shutdown failed with error: %d\n", ret);
+	while (retry_num < 50 && ret) {
+		retry_num++;
+		msleep(100);
+		ret = qcom_scm_pas_shutdown(pas_id);
+	}
+	pr_err("PAS Shutdown: Attempting to shutdown peripheral %d time(s)\n", retry_num);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_pas_shutdown_retry);
+
+/*
+ * Vendor 5.10 variant of PAS init image: metadata is already a DMA address
+ * allocated by the caller (mdt_loader).
+ */
+int qcom_scm_pas_init_image_phys(u32 pas_id, dma_addr_t metadata)
+{
+	int ret;
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_PIL,
+		.cmd = QCOM_SCM_PIL_PAS_INIT_IMAGE,
+		.arginfo = QCOM_SCM_ARGS(2, QCOM_SCM_VAL, QCOM_SCM_RW),
+		.args[0] = pas_id,
+		.owner = ARM_SMCCC_OWNER_SIP,
+	};
+	struct qcom_scm_res res;
+
+	ret = qcom_scm_clk_enable();
+	if (ret)
+		return ret;
+
+	desc.args[1] = metadata;
+
+	ret = qcom_scm_call(__scm->dev, &desc, &res);
+
+	qcom_scm_clk_disable();
+
+	return ret ? : res.result[0];
+}
+EXPORT_SYMBOL_GPL(qcom_scm_pas_init_image_phys);
+
+void *qcom_get_scm_device(void)
+{
+	return __scm ? __scm->dev : NULL;
+}
+EXPORT_SYMBOL_GPL(qcom_get_scm_device);
+
+int scm_mem_protection_init_do(void)
+{
+	int ret = 0, resp;
+	u32 pid_offset, task_name_offset;
+	struct qcom_scm_desc desc = {
+		.svc = SCM_SVC_RTIC,
+		.cmd = 0x7, /* TZ_HLOS_NOTIFY_CORE_KERNEL_BOOTUP */
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.arginfo = QCOM_SCM_ARGS(2),
+	};
+	struct qcom_scm_res res;
+
+	if (!__scm) {
+		pr_err("SCM dev is not initialized\n");
+		return -1;
+	}
+
+	pid_offset = offsetof(struct task_struct, pid);
+	task_name_offset = offsetof(struct task_struct, comm);
+	desc.args[0] = pid_offset;
+	desc.args[1] = task_name_offset;
+
+	ret = qcom_scm_call(__scm ? __scm->dev : NULL, &desc, &res);
+	resp = res.result[0];
+
+	if (ret || resp) {
+		pr_err("SCM call failed %d, resp %d\n", ret, resp);
+		if (ret)
+			return ret;
+	}
+
+	return resp;
+}
+
+/**
  * qcom_scm_pas_supported() - Check if the peripheral authentication service is
  *			      available for the given peripherial
  * @pas_id:	peripheral authentication service id
@@ -1401,6 +1498,34 @@ int qcom_scm_shm_bridge_enable(void)
 	return res.result[0];
 }
 EXPORT_SYMBOL_GPL(qcom_scm_shm_bridge_enable);
+
+/**
+ * qcom_scm_get_sec_dump_state() - query secure-world dump state
+ * @dump_state: optional output for the returned state word
+ *
+ * Vendor (QCOM 5.10) SCM_UTIL call used by the CoreSight TPDM driver to
+ * check whether secure dump (hw-enable-check) is allowed.
+ */
+int qcom_scm_get_sec_dump_state(u32 *dump_state)
+{
+	int ret;
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_UTIL,
+		.cmd = QCOM_SCM_UTIL_GET_SEC_DUMP_STATE,
+		.owner = ARM_SMCCC_OWNER_SIP
+	};
+	struct qcom_scm_res res;
+
+	ret = qcom_scm_call(__scm ? __scm->dev : NULL, &desc, &res);
+	if (ret)
+		return ret;
+
+	if (dump_state)
+		*dump_state = res.result[0];
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_get_sec_dump_state);
 
 int qcom_scm_shm_bridge_create(struct device *dev, u64 pfn_and_ns_perm_flags,
 			       u64 ipfn_and_s_perm_flags, u64 size_and_flags,
