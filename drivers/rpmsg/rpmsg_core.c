@@ -288,6 +288,28 @@ int rpmsg_set_flow_control(struct rpmsg_endpoint *ept, bool pause, u32 dst)
 }
 EXPORT_SYMBOL_GPL(rpmsg_set_flow_control);
 
+int rpmsg_get_signals(struct rpmsg_endpoint *ept)
+{
+	if (WARN_ON(!ept))
+		return -EINVAL;
+	if (!ept->ops->get_signals)
+		return -ENOTSUPP;
+
+	return ept->ops->get_signals(ept);
+}
+EXPORT_SYMBOL_GPL(rpmsg_get_signals);
+
+int rpmsg_set_signals(struct rpmsg_endpoint *ept, u32 set, u32 clear)
+{
+	if (WARN_ON(!ept))
+		return -EINVAL;
+	if (!ept->ops->set_signals)
+		return -ENOTSUPP;
+
+	return ept->ops->set_signals(ept, set, clear);
+}
+EXPORT_SYMBOL_GPL(rpmsg_set_signals);
+
 /**
  * rpmsg_get_mtu() - get maximum transmission buffer size for sending message.
  * @ept: the rpmsg endpoint
@@ -462,6 +484,7 @@ static int rpmsg_dev_probe(struct device *dev)
 		rpdev->src = ept->addr;
 
 		ept->flow_cb = rpdrv->flowcontrol;
+		ept->sig_cb = rpdrv->signals;
 	}
 
 	err = rpdrv->probe(rpdev);

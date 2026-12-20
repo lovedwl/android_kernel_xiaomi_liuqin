@@ -4,71 +4,46 @@
  *
  * Copyright (C) 2016-2018 Linaro Ltd.
  * Copyright (C) 2014 Sony Mobile Communications AB
- * Copyright (c) 2012-2013, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2012-2013, 2020-2021, The Linux Foundation. All rights reserved.
  */
 #include <linux/kernel.h>
 #include <linux/platform_device.h>
-#include <linux/interconnect.h>
 #include <linux/interrupt.h>
 #include <linux/module.h>
-#include <linux/soc/qcom/qcom_aoss.h>
 #include <linux/soc/qcom/smem.h>
 #include <linux/soc/qcom/smem_state.h>
 #include <linux/remoteproc.h>
+#include <linux/delay.h>
 #include "qcom_common.h"
+#include <linux/seq_file.h>
+#include <linux/proc_fs.h>
 #include "qcom_q6v5.h"
 
-#define Q6V5_LOAD_STATE_MSG_LEN	64
 #define Q6V5_PANIC_DELAY_MS	200
+#define MAX_SSR_REASON_LEN	256U
 
-static int q6v5_load_state_toggle(struct qcom_q6v5 *q6v5, bool enable)
+static char last_modem_sfr_reason[MAX_SSR_REASON_LEN] = "none";
+static struct proc_dir_entry *last_modem_sfr_entry = NULL;
+
+/* modem crash history entry */
+static int last_modem_sfr_proc_show(struct seq_file *m, void *v)
 {
-	int ret;
-
-	if (!q6v5->qmp)
-		return 0;
-
-	ret = qmp_send(q6v5->qmp, "{class: image, res: load_state, name: %s, val: %s}",
-		       q6v5->load_state, enable ? "on" : "off");
-	if (ret)
-		dev_err(q6v5->dev, "failed to toggle load state\n");
-
-	return ret;
+	seq_printf(m, "%s\n", last_modem_sfr_reason);
+	return 0;
 }
 
-static void q6v5_handover_irq_enable(struct qcom_q6v5 *q6v5)
+static int last_modem_sfr_proc_open(struct inode *inode, struct file *file)
 {
-	unsigned long flags;
-	bool enable = false;
-
-	spin_lock_irqsave(&q6v5->handover_lock, flags);
-	if (!q6v5->handover_irq_enabled) {
-		q6v5->handover_irq_enabled = true;
-		enable = true;
-	}
-	spin_unlock_irqrestore(&q6v5->handover_lock, flags);
-
-	if (enable)
-		enable_irq(q6v5->handover_irq);
+	return single_open(file, last_modem_sfr_proc_show, NULL);
 }
 
-static void q6v5_handover_irq_disable(struct qcom_q6v5 *q6v5, bool sync)
-{
-	unsigned long flags;
-	bool disable = false;
-
-	spin_lock_irqsave(&q6v5->handover_lock, flags);
-	if (q6v5->handover_irq_enabled) {
-		q6v5->handover_irq_enabled = false;
-		disable = true;
-	}
-	spin_unlock_irqrestore(&q6v5->handover_lock, flags);
-
-	if (disable)
-		disable_irq_nosync(q6v5->handover_irq);
-	if (sync)
-		synchronize_irq(q6v5->handover_irq);
-}
+static const struct proc_ops last_modem_sfr_file_ops = {
+	//.owner   = THIS_MODULE,
+	.proc_open    = last_modem_sfr_proc_open,
+	.proc_read    = seq_read,
+	.proc_lseek   = seq_lseek,
+	.proc_release = single_release,
+};
 
 /**
  * qcom_q6v5_prepare() - reinitialize the qcom_q6v5 context before start
@@ -78,27 +53,19 @@ static void q6v5_handover_irq_disable(struct qcom_q6v5 *q6v5, bool sync)
  */
 int qcom_q6v5_prepare(struct qcom_q6v5 *q6v5)
 {
-	int ret;
-
-	ret = icc_set_bw(q6v5->path, 0, UINT_MAX);
-	if (ret < 0) {
-		dev_err(q6v5->dev, "failed to set bandwidth request\n");
-		return ret;
+	if (last_modem_sfr_entry == NULL) {
+		last_modem_sfr_entry = proc_create("last_mcrash", S_IFREG | S_IRUGO, NULL, &last_modem_sfr_file_ops);
 	}
-
-	ret = q6v5_load_state_toggle(q6v5, true);
-	if (ret) {
-		icc_set_bw(q6v5->path, 0, 0);
-		return ret;
+	if (!last_modem_sfr_entry) {
+		printk(KERN_ERR "pil: cannot create proc entry last_mcrash\n");
 	}
-
 	reinit_completion(&q6v5->start_done);
 	reinit_completion(&q6v5->stop_done);
 
 	q6v5->running = true;
 	q6v5->handover_issued = false;
 
-	q6v5_handover_irq_enable(q6v5);
+	enable_irq(q6v5->handover_irq);
 
 	return 0;
 }
@@ -112,16 +79,50 @@ EXPORT_SYMBOL_GPL(qcom_q6v5_prepare);
  */
 int qcom_q6v5_unprepare(struct qcom_q6v5 *q6v5)
 {
-	q6v5_handover_irq_disable(q6v5, true);
-
-	q6v5_load_state_toggle(q6v5, false);
-
-	/* Disable interconnect vote, in case handover never happened */
-	icc_set_bw(q6v5->path, 0, 0);
+	disable_irq(q6v5->handover_irq);
 
 	return !q6v5->handover_issued;
 }
 EXPORT_SYMBOL_GPL(qcom_q6v5_unprepare);
+
+void qcom_q6v5_register_ssr_subdev(struct qcom_q6v5 *q6v5, struct rproc_subdev *ssr_subdev)
+{
+	q6v5->ssr_subdev = ssr_subdev;
+}
+EXPORT_SYMBOL(qcom_q6v5_register_ssr_subdev);
+
+static void qcom_q6v5_crash_handler_work(struct work_struct *work)
+{
+	struct qcom_q6v5 *q6v5 = container_of(work, struct qcom_q6v5, crash_handler);
+	struct rproc *rproc = q6v5->rproc;
+	struct rproc_subdev *subdev;
+	int votes;
+
+	mutex_lock(&rproc->lock);
+
+	rproc->state = RPROC_CRASHED;
+
+	votes = atomic_xchg(&rproc->power, 0);
+	/* if votes are zero, rproc has already been shutdown */
+	if (votes == 0) {
+		mutex_unlock(&rproc->lock);
+		return;
+	}
+
+	list_for_each_entry_reverse(subdev, &rproc->subdevs, node) {
+		if (subdev->stop)
+			subdev->stop(subdev, true);
+	}
+
+	mutex_unlock(&rproc->lock);
+
+	/*
+	 * Temporary workaround until ramdump userspace application calls
+	 * sync() and fclose() on attempting the dump.
+	 */
+	msleep(100);
+	panic("Panicking, remoteproc %s crashed\n", q6v5->rproc->name);
+}
 
 static irqreturn_t q6v5_wdog_interrupt(int irq, void *data)
 {
@@ -131,18 +132,31 @@ static irqreturn_t q6v5_wdog_interrupt(int irq, void *data)
 
 	/* Sometimes the stop triggers a watchdog rather than a stop-ack */
 	if (!q6v5->running) {
+		dev_info(q6v5->dev, "received wdog irq while q6 is offline\n");
 		complete(&q6v5->stop_done);
 		return IRQ_HANDLED;
 	}
 
 	msg = qcom_smem_get(QCOM_SMEM_HOST_ANY, q6v5->crash_reason, &len);
-	if (!IS_ERR(msg) && len > 0 && msg[0])
+	if (!IS_ERR(msg) && len > 0 && msg[0]){
 		dev_err(q6v5->dev, "watchdog received: %s\n", msg);
-	else
+		dev_err(q6v5->dev, "subsystem failure reason: %s. \n", msg);
+        strscpy(last_modem_sfr_reason, msg, MAX_SSR_REASON_LEN);
+	}else {
 		dev_err(q6v5->dev, "watchdog without message\n");
+		dev_err(q6v5->dev, "subsystem failure reason: watchdog without message. \n");
+        //strscpy(last_modem_sfr_reason, msg, MAX_SSR_REASON_LEN);
+	}
 
 	q6v5->running = false;
-	rproc_report_crash(q6v5->rproc, RPROC_WATCHDOG);
+	if (q6v5->rproc->recovery_disabled) {
+		schedule_work(&q6v5->crash_handler);
+	} else {
+		if (q6v5->ssr_subdev)
+			qcom_notify_early_ssr_clients(q6v5->ssr_subdev);
+
+		rproc_report_crash(q6v5->rproc, RPROC_WATCHDOG);
+	}
 
 	return IRQ_HANDLED;
 }
@@ -153,17 +167,31 @@ static irqreturn_t q6v5_fatal_interrupt(int irq, void *data)
 	size_t len;
 	char *msg;
 
-	if (!q6v5->running)
+	if (!q6v5->running) {
+		dev_info(q6v5->dev, "received fatal irq while q6 is offline\n");
 		return IRQ_HANDLED;
+	}
 
 	msg = qcom_smem_get(QCOM_SMEM_HOST_ANY, q6v5->crash_reason, &len);
-	if (!IS_ERR(msg) && len > 0 && msg[0])
+	if (!IS_ERR(msg) && len > 0 && msg[0]){
 		dev_err(q6v5->dev, "fatal error received: %s\n", msg);
-	else
+		dev_err(q6v5->dev, "subsystem failure reason: %s. \n", msg);
+        strscpy(last_modem_sfr_reason, msg, MAX_SSR_REASON_LEN);
+	}else {
 		dev_err(q6v5->dev, "fatal error without message\n");
-
+		dev_err(q6v5->dev, "subsystem failure reason: fatal error without message. \n");
+        //strscpy(last_modem_sfr_reason, msg, MAX_SSR_REASON_LEN);
+	}
+	
 	q6v5->running = false;
-	rproc_report_crash(q6v5->rproc, RPROC_FATAL_ERROR);
+	if (q6v5->rproc->recovery_disabled) {
+		schedule_work(&q6v5->crash_handler);
+	} else {
+		if (q6v5->ssr_subdev)
+			qcom_notify_early_ssr_clients(q6v5->ssr_subdev);
+
+		rproc_report_crash(q6v5->rproc, RPROC_FATAL_ERROR);
+	}
 
 	return IRQ_HANDLED;
 }
@@ -191,6 +219,9 @@ int qcom_q6v5_wait_for_start(struct qcom_q6v5 *q6v5, int timeout)
 	int ret;
 
 	ret = wait_for_completion_timeout(&q6v5->start_done, timeout);
+	if (!ret)
+		disable_irq(q6v5->handover_irq);
+
 	return !ret ? -ETIMEDOUT : 0;
 }
 EXPORT_SYMBOL_GPL(qcom_q6v5_wait_for_start);
@@ -199,14 +230,10 @@ static irqreturn_t q6v5_handover_interrupt(int irq, void *data)
 {
 	struct qcom_q6v5 *q6v5 = data;
 
-	q6v5->handover_issued = true;
-
-	q6v5_handover_irq_disable(q6v5, false);
-
 	if (q6v5->handover)
 		q6v5->handover(q6v5);
 
-	icc_set_bw(q6v5->path, 0, 0);
+	q6v5->handover_issued = true;
 
 	return IRQ_HANDLED;
 }
@@ -229,13 +256,19 @@ static irqreturn_t q6v5_stop_interrupt(int irq, void *data)
  */
 int qcom_q6v5_request_stop(struct qcom_q6v5 *q6v5, struct qcom_sysmon *sysmon)
 {
-	bool was_running = q6v5->running;
 	int ret;
-
+    
+	if (last_modem_sfr_entry) {
+        remove_proc_entry("last_mcrash", NULL);
+        last_modem_sfr_entry = NULL;
+	}
+	
 	q6v5->running = false;
 
-	/* A watchdog/fatal IRQ clears running; logical crashes still need a stop. */
-	if (!was_running || qcom_sysmon_shutdown_acked(sysmon))
+	/* Don't perform SMP2P dance if sysmon already shut
+	 * down the remote or if it isn't running
+	 */
+	if (q6v5->rproc->state != RPROC_RUNNING || qcom_sysmon_shutdown_acked(sysmon))
 		return 0;
 
 	qcom_smem_state_update_bits(q6v5->state,
@@ -273,23 +306,26 @@ EXPORT_SYMBOL_GPL(qcom_q6v5_panic);
  * @pdev:	platform_device reference for acquiring resources
  * @rproc:	associated remoteproc instance
  * @crash_reason: SMEM id for crash reason string, or 0 if none
- * @load_state: load state resource string
  * @handover:	function to be called when proxy resources should be released
  *
  * Return: 0 on success, negative errno on failure
  */
 int qcom_q6v5_init(struct qcom_q6v5 *q6v5, struct platform_device *pdev,
-		   struct rproc *rproc, int crash_reason, const char *load_state,
+		   struct rproc *rproc, int crash_reason,
 		   void (*handover)(struct qcom_q6v5 *q6v5))
 {
 	int ret;
-
+	if (last_modem_sfr_entry == NULL) {
+		last_modem_sfr_entry = proc_create("last_mcrash", S_IFREG | S_IRUGO, NULL, &last_modem_sfr_file_ops);
+	}
+	if (!last_modem_sfr_entry) {
+		printk(KERN_ERR "pil: cannot create proc entry last_mcrash\n");
+	}
 	q6v5->rproc = rproc;
 	q6v5->dev = &pdev->dev;
 	q6v5->crash_reason = crash_reason;
 	q6v5->handover = handover;
-
-	spin_lock_init(&q6v5->handover_lock);
+	q6v5->ssr_subdev = NULL;
 
 	init_completion(&q6v5->start_done);
 	init_completion(&q6v5->stop_done);
@@ -300,10 +336,12 @@ int qcom_q6v5_init(struct qcom_q6v5 *q6v5, struct platform_device *pdev,
 
 	ret = devm_request_threaded_irq(&pdev->dev, q6v5->wdog_irq,
 					NULL, q6v5_wdog_interrupt,
-					IRQF_TRIGGER_RISING | IRQF_ONESHOT,
+					IRQF_ONESHOT,
 					"q6v5 wdog", q6v5);
-	if (ret)
+	if (ret) {
+		dev_err(&pdev->dev, "failed to acquire wdog IRQ\n");
 		return ret;
+	}
 
 	q6v5->fatal_irq = platform_get_irq_byname(pdev, "fatal");
 	if (q6v5->fatal_irq < 0)
@@ -313,8 +351,10 @@ int qcom_q6v5_init(struct qcom_q6v5 *q6v5, struct platform_device *pdev,
 					NULL, q6v5_fatal_interrupt,
 					IRQF_TRIGGER_RISING | IRQF_ONESHOT,
 					"q6v5 fatal", q6v5);
-	if (ret)
+	if (ret) {
+		dev_err(&pdev->dev, "failed to acquire fatal IRQ\n");
 		return ret;
+	}
 
 	q6v5->ready_irq = platform_get_irq_byname(pdev, "ready");
 	if (q6v5->ready_irq < 0)
@@ -324,8 +364,10 @@ int qcom_q6v5_init(struct qcom_q6v5 *q6v5, struct platform_device *pdev,
 					NULL, q6v5_ready_interrupt,
 					IRQF_TRIGGER_RISING | IRQF_ONESHOT,
 					"q6v5 ready", q6v5);
-	if (ret)
+	if (ret) {
+		dev_err(&pdev->dev, "failed to acquire ready IRQ\n");
 		return ret;
+	}
 
 	q6v5->handover_irq = platform_get_irq_byname(pdev, "handover");
 	if (q6v5->handover_irq < 0)
@@ -333,11 +375,13 @@ int qcom_q6v5_init(struct qcom_q6v5 *q6v5, struct platform_device *pdev,
 
 	ret = devm_request_threaded_irq(&pdev->dev, q6v5->handover_irq,
 					NULL, q6v5_handover_interrupt,
-					IRQF_TRIGGER_RISING | IRQF_ONESHOT |
-					IRQF_NO_AUTOEN,
+					IRQF_TRIGGER_RISING | IRQF_ONESHOT,
 					"q6v5 handover", q6v5);
-	if (ret)
+	if (ret) {
+		dev_err(&pdev->dev, "failed to acquire handover IRQ\n");
 		return ret;
+	}
+	disable_irq(q6v5->handover_irq);
 
 	q6v5->stop_irq = platform_get_irq_byname(pdev, "stop-ack");
 	if (q6v5->stop_irq < 0)
@@ -347,48 +391,22 @@ int qcom_q6v5_init(struct qcom_q6v5 *q6v5, struct platform_device *pdev,
 					NULL, q6v5_stop_interrupt,
 					IRQF_TRIGGER_RISING | IRQF_ONESHOT,
 					"q6v5 stop", q6v5);
-	if (ret)
+	if (ret) {
+		dev_err(&pdev->dev, "failed to acquire stop-ack IRQ\n");
 		return ret;
+	}
 
-	q6v5->state = devm_qcom_smem_state_get(&pdev->dev, "stop", &q6v5->stop_bit);
+	q6v5->state = qcom_smem_state_get(&pdev->dev, "stop", &q6v5->stop_bit);
 	if (IS_ERR(q6v5->state)) {
 		dev_err(&pdev->dev, "failed to acquire stop state\n");
 		return PTR_ERR(q6v5->state);
 	}
 
-	q6v5->load_state = devm_kstrdup_const(&pdev->dev, load_state, GFP_KERNEL);
-	q6v5->qmp = qmp_get(&pdev->dev);
-	if (IS_ERR(q6v5->qmp)) {
-		if (PTR_ERR(q6v5->qmp) != -ENODEV)
-			return dev_err_probe(&pdev->dev, PTR_ERR(q6v5->qmp),
-					     "failed to acquire load state\n");
-		q6v5->qmp = NULL;
-	} else if (!q6v5->load_state) {
-		if (!load_state)
-			dev_err(&pdev->dev, "load state resource string empty\n");
-
-		qmp_put(q6v5->qmp);
-		return load_state ? -ENOMEM : -EINVAL;
-	}
-
-	q6v5->path = devm_of_icc_get(&pdev->dev, NULL);
-	if (IS_ERR(q6v5->path))
-		return dev_err_probe(&pdev->dev, PTR_ERR(q6v5->path),
-				     "failed to acquire interconnect path\n");
+	INIT_WORK(&q6v5->crash_handler, qcom_q6v5_crash_handler_work);
 
 	return 0;
 }
 EXPORT_SYMBOL_GPL(qcom_q6v5_init);
-
-/**
- * qcom_q6v5_deinit() - deinitialize the q6v5 common struct
- * @q6v5:	reference to qcom_q6v5 context to be deinitialized
- */
-void qcom_q6v5_deinit(struct qcom_q6v5 *q6v5)
-{
-	qmp_put(q6v5->qmp);
-}
-EXPORT_SYMBOL_GPL(qcom_q6v5_deinit);
 
 MODULE_LICENSE("GPL v2");
 MODULE_DESCRIPTION("Qualcomm Peripheral Image Loader for Q6V5");

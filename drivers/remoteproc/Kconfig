@@ -390,6 +390,60 @@ config XLNX_R5_REMOTEPROC
 
 	  It's safe to say N if not interested in using RPU r5f cores.
 
+config RPROC_SYSMON_NOTIF_TIMEOUT
+	int "Sysmon notifications timeout in ms"
+	default 10000
+	help
+	  The amount of time, in milliseconds, that should elapse between
+	  the start and end of sysmon notifications, before a warning
+	  is emitted.
+
+config QCOM_ESOC
+	tristate "External SOCs Control"
+	help
+	  External SOCs can be powered on and monitored by user space or
+	  kernel drivers.
+
+config QCOM_ESOC_DEV
+	tristate "ESOC userspace interface"
+	help
+	  Enable a userspace representation of the control link.
+
+config QCOM_ESOC_CLIENT
+	tristate "ESOC client interface"
+	depends on OF
+	help
+	  Enable client interface for external socs.
+
+config QCOM_ESOC_DEBUG
+	tristate "ESOC debug support"
+	help
+	  Enable debugging support in the ESOC framework.
+
+config QCOM_ESOC_MDM_4X
+	tristate "Add support for external modems"
+	help
+	  Support for external modems such as mdm9x55 or sdx50m.
+
+config QCOM_ESOC_MDM_DRV
+	tristate "Command engine for 4x series external modems"
+	help
+	  Provides a command engine to control the behavior of external modems.
+
+config QCOM_ESOC_DBG_ENG
+	tristate "debug engine for 4x series external modems"
+	depends on QCOM_ESOC_MDM_DRV
+	help
+	  Debug interface to probe the modem against various scenarios.
+
+config RPROC_SSR_NOTIF_TIMEOUT
+	int "SSR notifier timeout in ms"
+	default 10000
+	help
+	  The amount of time, in milliseconds, that should elapse between
+	  the start and end of SSR notifications through the subsystem
+	  notifier, before a warning is emitted.
+
 endif # REMOTEPROC
 
 endmenu
