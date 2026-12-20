@@ -199,7 +199,7 @@ void cam_smmu_util_iommu_custom(struct device *dev,
 
 int cam_compat_util_get_dmabuf_va(struct dma_buf *dmabuf, uintptr_t *vaddr)
 {
-	struct dma_buf_map mapping;
+	struct iosys_map mapping;
 	int error_code = dma_buf_vmap(dmabuf, &mapping);
 
 	if (error_code)
@@ -213,7 +213,7 @@ int cam_compat_util_get_dmabuf_va(struct dma_buf *dmabuf, uintptr_t *vaddr)
 
 void cam_compat_util_put_dmabuf_va(struct dma_buf *dmabuf, void *vaddr)
 {
-	struct dma_buf_map mapping = DMA_BUF_MAP_INIT_VADDR(vaddr);
+	struct iosys_map mapping = IOSYS_MAP_INIT_VADDR(vaddr);
 
 	dma_buf_vunmap(dmabuf, &mapping);
 }
