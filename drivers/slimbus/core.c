@@ -264,6 +264,7 @@ int slim_register_controller(struct slim_controller *ctrl)
 	ida_init(&ctrl->laddr_ida);
 	idr_init(&ctrl->tid_idr);
 	mutex_init(&ctrl->lock);
+	mutex_init(&ctrl->stream_lock);
 	mutex_init(&ctrl->sched.m_reconf);
 	init_completion(&ctrl->sched.pause_comp);
 	spin_lock_init(&ctrl->txn_lock);
@@ -428,9 +429,15 @@ EXPORT_SYMBOL_GPL(of_slim_get_device);
 static int slim_device_alloc_laddr(struct slim_device *sbdev,
 				   bool report_present)
 {
-	struct slim_controller *ctrl = sbdev->ctrl;
+	struct slim_controller *ctrl;
 	u8 laddr;
 	int ret;
+
+	ctrl = sbdev->ctrl;
+	if (!ctrl) {
+		pr_err("%s: slim_controller is NULL\n", __func__);
+		return -EINVAL;
+	}
 
 	mutex_lock(&ctrl->lock);
 	if (ctrl->get_laddr) {
