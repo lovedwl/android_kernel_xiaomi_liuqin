@@ -8,7 +8,6 @@
 
 #include <linux/version.h>
 #include <linux/dma-buf.h>
-#include <linux/dma-iommu.h>
 
 #include "cam_csiphy_dev.h"
 #include "cam_cpastop_hw.h"
@@ -23,7 +22,7 @@
 
 #include <linux/msm_ion.h>
 #include <linux/ion.h>
-#include <linux/qcom_scm.h>
+#include <linux/firmware/qcom/qcom_scm.h>
 
 #else
 

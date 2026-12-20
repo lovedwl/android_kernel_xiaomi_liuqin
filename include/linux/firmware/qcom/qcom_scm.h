@@ -61,6 +61,9 @@ enum qcom_scm_ice_cipher {
 
 bool qcom_scm_is_available(void);
 bool qcom_scm_kgsl_set_smmu_aperture_available(void);
+int qcom_scm_smmu_notify_secure_lut(u64 dev_id, bool secure);
+int qcom_scm_camera_protect_all(u32 protect, u32 param);
+int qcom_scm_camera_protect_phy_lanes(bool protect, u64 regmask);
 int qcom_scm_kgsl_set_smmu_aperture(unsigned int num_context_bank);
 int qcom_scm_kgsl_set_smmu_lpac_aperture(unsigned int num_context_bank);
 int qcom_scm_io_reset(void);
