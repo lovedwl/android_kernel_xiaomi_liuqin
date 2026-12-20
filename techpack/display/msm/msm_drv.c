@@ -60,6 +60,8 @@
 #include "sde_wb.h"
 #include "sde_dbg.h"
 
+MODULE_IMPORT_NS(DMA_BUF);
+
 /*
  * MSM driver version:
  * - 1.0.0 - initial interface

@@ -246,7 +246,8 @@ msm_drm-$(CONFIG_DSI_PARSER) += dsi/dsi_parser.o
 
 msm_drm-$(CONFIG_THERMAL_OF) += msm_cooling_device.o
 
-msm_drm-$(CONFIG_DRM_MSM) += msm_atomic.o \
+msm_drm-$(CONFIG_DRM_MSM) += msm_vendor_stubs.o \
+			     msm_atomic.o \
 			     msm_fb.o \
 			     msm_drv.o \
 			     msm_gem.o \
