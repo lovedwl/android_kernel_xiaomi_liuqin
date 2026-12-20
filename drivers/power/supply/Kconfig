@@ -1027,3 +1027,69 @@ config QTI_BATTERY_CHARGER
 	help
 	  Xiaomi's QTI Glink battery charger driver (5.10 vendor driver ported
 	  to the mainline pmic_glink API).
+
+	  To compile this driver as a module, choose M here: the module will be
+	  called qti_battery_charger_main_m81 (matching the module name used by
+	  the liuqin / Xiaomi Pad 6 Pro device).
+
+# Xiaomi feature knobs that gate code inside qti_battery_charger.c
+# (from the Xiaomi 5.10 vendor tree, drivers/power/supply/Kconfig)
+config BQ_FG_2S
+	tristate "Xiaomi: 2S battery fuel gauge support"
+	help
+	  Say Y here to enable 2S battery support in qti_battery_charger.
+
+config BQ_FUEL_GAUGE
+	tristate "Xiaomi: BQ fuel gauge support"
+	help
+	  Say Y here to enable the Xiaomi BQ fuel gauge hooks in
+	  qti_battery_charger.
+
+config BQ_FG_UPDATE
+	tristate "Xiaomi: BQ fuel gauge firmware update support"
+	help
+	  Say Y here to enable the BQ fuel gauge update work in
+	  qti_battery_charger.
+
+config DUAL_FUEL_GAUGE
+	tristate "Xiaomi: dual fuel gauge support"
+	help
+	  Say Y here to enable dual (main + slave) fuel gauge handling in
+	  qti_battery_charger.
+
+config BQ_CLOUD_AUTHENTICATION
+	tristate "Xiaomi: BQ cloud authentication support"
+	help
+	  Say Y here to enable the battery cloud authentication properties
+	  in qti_battery_charger.
+
+config MI_WIRELESS
+	tristate "Xiaomi: wireless charging support"
+	help
+	  Say Y here to enable the Xiaomi wireless charging code paths in
+	  qti_battery_charger.
+
+config MI_PEN_WIRELESS
+	tristate "Xiaomi: pen wireless charging support"
+	help
+	  Say Y here to enable the stylus pen wireless charging code paths in
+	  qti_battery_charger.
+
+config WIRELESS_REVERSE_CLOSE
+	tristate "Xiaomi: disable wireless reverse charging"
+	depends on MI_WIRELESS
+	help
+	  Say Y here to compile out the wireless reverse charging support in
+	  qti_battery_charger.
+
+config MI_ENABLE_DP
+	tristate "Xiaomi: display port sysfs support"
+	help
+	  Say Y here to enable the Xiaomi display port (DP) class attributes
+	  in qti_battery_charger.
+
+config ANTI_BURN_DETECT
+	tristate "Xiaomi: anti burn (screen burn-in) detect support"
+	help
+	  Say Y here to enable the anti burn detect code paths in
+	  qti_battery_charger.

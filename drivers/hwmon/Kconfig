@@ -2520,6 +2520,18 @@ config SENSORS_WM831X
 	  This driver can also be built as a module. If so, the module
 	  will be called wm831x-hwmon.
 
+config SENSORS_QTI_AMOLED_ECM
+	tristate "Qualcomm Technologies, Inc. AMOLED Current Monitor"
+	depends on SPMI
+	help
+	  Qualcomm Technologies, Inc. ECM driver supports measurement of
+	  OLED display power with a time granularity in sub-frame or
+	  multiple frames of image data. The measurement can be for a short
+	  period (N frames) or a long period (continuous mode).
+
+	  To compile this driver as module, choose M here: the module will
+	  be called qti_amoled_ecm.
+
 config SENSORS_WM8350
 	tristate "Wolfson Microelectronics WM835x"
 	depends on MFD_WM8350

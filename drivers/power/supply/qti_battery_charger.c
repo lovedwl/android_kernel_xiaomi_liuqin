@@ -29,6 +29,7 @@
 #include <linux/notifier.h>
 
 ATOMIC_NOTIFIER_HEAD(pen_charge_state_notifier);
+static RAW_NOTIFIER_HEAD(hboost_notifier);
 #if defined(CONFIG_DRM_PANEL)
 static struct drm_panel *active_panel,*active_panel_sec;
 static void *cookie = NULL, *cookie1=NULL;
@@ -58,6 +59,7 @@ static int blank_state = 1, sec_blank_state = 1;
 #define BC_GENERIC_NOTIFY		0x80
 #define BC_XM_STATUS_GET		0x50
 #define BC_XM_STATUS_SET		0x51
+#define BC_HBOOST_VMAX_CLAMP_NOTIFY	0x79
 
 
 #define MAX_STR_LEN			128
@@ -1290,12 +1292,23 @@ static void handle_notification(struct battery_chg_dev *bcdev, void *data,
 {
 	struct battery_charger_notify_msg *notify_msg = data;
 	struct psy_state *pst = NULL;
+	u32 notification;
+	u32 hboost_vmax_mv;
 
 	if (len != sizeof(*notify_msg)) {
 		return;
 	}
 
-	switch (notify_msg->notification) {
+	notification = notify_msg->notification;
+	if ((notification & 0xffff) == BC_HBOOST_VMAX_CLAMP_NOTIFY) {
+		hboost_vmax_mv = (notification >> 16) & 0xffff;
+		raw_notifier_call_chain(&hboost_notifier, VMAX_CLAMP,
+					&hboost_vmax_mv);
+		pr_debug("hBoost is clamped at %u mV\n", hboost_vmax_mv);
+		return;
+	}
+
+	switch (notification) {
 	case BC_BATTERY_STATUS_GET:
 	case BC_GENERIC_NOTIFY:
 		pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
@@ -1897,6 +1910,13 @@ static const struct power_supply_desc batt_psy_desc = {
 };
 
 #if defined(CONFIG_BQ_FUEL_GAUGE)
+/*
+ * 6.12 made struct thermal_zone_device opaque, so the zone's ->devdata can no
+ * longer be read back from the get_temp() callback. Keep the battery
+ * power_supply pointer in a driver local instead (set at registration time).
+ */
+static struct power_supply *battery_psy_tzd_devdata;
+
 static int power_supply_read_temp(struct thermal_zone_device *tzd,
 		int *temp)
 {
@@ -1910,8 +1930,12 @@ static int power_supply_read_temp(struct thermal_zone_device *tzd,
 	s64 delta;
 
 	WARN_ON(tzd == NULL);
-	psy = tzd->devdata;
+	psy = READ_ONCE(battery_psy_tzd_devdata);
+	if (!psy)
+		return -ENODEV;
 	bcdev = power_supply_get_drvdata(psy);
+	if (!bcdev)
+		return -ENODEV;
 	pst = &bcdev->psy_list[PSY_TYPE_XM];
 
 	time_now = ktime_get();
@@ -1954,8 +1978,9 @@ static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 	}
 	psy = bcdev->psy_list[PSY_TYPE_BATTERY].psy;
 #if defined(CONFIG_BQ_FUEL_GAUGE)
-	psy->tzd = thermal_zone_device_register(psy->desc->name,
-					0, 0, psy, &psy_tzd_ops, NULL, 0, 0);
+	battery_psy_tzd_devdata = psy;
+	psy->tzd = thermal_zone_device_register_with_trips(psy->desc->name,
+				NULL, 0, psy, &psy_tzd_ops, NULL, 0, 0);
 #endif
 
 	bcdev->psy_list[PSY_TYPE_USB].psy =
@@ -7023,8 +7048,6 @@ MODULE_DESCRIPTION("QTI Glink battery charger driver");
 MODULE_LICENSE("GPL v2");
 
 /* hboost (haptics boost) event notifier chain, used by the audio haptics driver */
-static RAW_NOTIFIER_HEAD(hboost_notifier);
-
 int register_hboost_event_notifier(struct notifier_block *nb)
 {
 	return raw_notifier_chain_register(&hboost_notifier, nb);
