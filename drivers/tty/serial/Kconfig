@@ -73,6 +73,20 @@ config SERIAL_AMBA_PL011_CONSOLE
 	  your boot loader (lilo or loadlin) about how to pass options to the
 	  kernel at boot time.)
 
+config SERIAL_EARLYCON_SIMPLEFB
+	bool "Early console on a DT simple-framebuffer"
+	depends on OF_EARLY_FLATTREE
+	select ARCH_USE_MEMREMAP_PROT
+	select FONT_SUPPORT
+	select FONT_8x16
+	select SERIAL_CORE
+	select SERIAL_CORE_CONSOLE
+	select SERIAL_EARLYCON
+	help
+	  Print early boot messages onto the framebuffer the bootloader left
+	  scanning out, described by a simple-framebuffer node under /chosen.
+	  Enable with "earlycon=simplefb keep_bootcon".
+
 config SERIAL_EARLYCON_SEMIHOST
 	bool "Early console using Arm compatible semihosting"
 	depends on ARM64 || ARM || RISCV
