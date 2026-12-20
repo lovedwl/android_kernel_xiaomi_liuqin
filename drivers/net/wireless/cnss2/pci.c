@@ -1200,7 +1200,7 @@ void cnss_pci_handle_linkdown(struct cnss_pci_data *pci_priv)
 	spin_unlock_irqrestore(&pci_link_down_lock, flags);
 
 	/* Notify MHI about link down*/
-	mhi_report_error(pci_priv->mhi_ctrl);
+	/* 6.12: mainline MHI has no mhi_report_error() */
 	if (pci_dev->device == QCA6174_DEVICE_ID)
 		disable_irq(pci_dev->irq);
 
@@ -1677,7 +1677,8 @@ retry_mhi_suspend:
 			cnss_pr_err("Failed to trigger RDDM, err = %d\n", ret);
 
 			cnss_pr_dbg("Sending host reset req\n");
-			ret = mhi_force_reset(pci_priv->mhi_ctrl);
+			mhi_soc_reset(pci_priv->mhi_ctrl);
+			ret = 0;
 		}
 		break;
 	case CNSS_MHI_RDDM_DONE:
@@ -4065,7 +4066,7 @@ int cnss_smmu_map(struct device *dev,
 	cnss_pr_dbg("IOMMU map: iova %lx, len %zu\n", iova, len);
 
 	ret = iommu_map(pci_priv->iommu_domain, iova,
-			rounddown(paddr, PAGE_SIZE), len, flag);
+			rounddown(paddr, PAGE_SIZE), len, flag, GFP_KERNEL);
 	if (ret) {
 		cnss_pr_err("PA to IOVA mapping failed, ret %d\n", ret);
 		return ret;
@@ -4134,7 +4135,7 @@ int cnss_get_soc_info(struct device *dev, struct cnss_soc_info *info)
 	info->board_id = plat_priv->board_info.board_id;
 	info->soc_id = plat_priv->soc_info.soc_id;
 	info->fw_version = plat_priv->fw_version_info.fw_version;
-	strlcpy(info->fw_build_timestamp,
+	strscpy(info->fw_build_timestamp,
 		plat_priv->fw_version_info.fw_build_timestamp,
 		sizeof(info->fw_build_timestamp));
 	memcpy(&info->device_version, &plat_priv->device_version,
@@ -4356,13 +4357,13 @@ static int cnss_pci_enable_bus(struct cnss_pci_data *pci_priv)
 
 	cnss_pr_dbg("Set PCI DMA MASK (0x%llx)\n", pci_priv->dma_bit_mask);
 
-	ret = pci_set_dma_mask(pci_dev, pci_priv->dma_bit_mask);
+	ret = dma_set_mask(&pci_dev->dev, pci_priv->dma_bit_mask);
 	if (ret) {
 		cnss_pr_err("Failed to set PCI DMA mask, err = %d\n", ret);
 		goto release_region;
 	}
 
-	ret = pci_set_consistent_dma_mask(pci_dev, pci_priv->dma_bit_mask);
+	ret = dma_set_coherent_mask(&pci_dev->dev, pci_priv->dma_bit_mask);
 	if (ret) {
 		cnss_pr_err("Failed to set PCI consistent DMA mask, err = %d\n",
 			    ret);
@@ -4944,10 +4945,18 @@ static int cnss_pci_update_fw_name(struct cnss_pci_data *pci_priv)
 	struct cnss_plat_data *plat_priv = pci_priv->plat_priv;
 	struct mhi_controller *mhi_ctrl = pci_priv->mhi_ctrl;
 
-	plat_priv->device_version.family_number = mhi_ctrl->family_number;
-	plat_priv->device_version.device_number = mhi_ctrl->device_number;
-	plat_priv->device_version.major_version = mhi_ctrl->major_version;
-	plat_priv->device_version.minor_version = mhi_ctrl->minor_version;
+	/*
+	 * 6.12: mainline MHI no longer exposes family/device/major/minor.
+	 * Read SOC_HW_VERSION (0x224) directly -- same layout as vendor MHI.
+	 */
+	if (mhi_ctrl->regs) {
+		u32 soc_info = readl(mhi_ctrl->regs + 0x224);
+
+		plat_priv->device_version.family_number = (soc_info & 0xF0000000) >> 28;
+		plat_priv->device_version.device_number = (soc_info & 0x0FFF0000) >> 16;
+		plat_priv->device_version.major_version = (soc_info & 0x0000FF00) >> 8;
+		plat_priv->device_version.minor_version = (soc_info & 0x000000FF);
+	}
 
 	cnss_pr_dbg("Get device version info, family number: 0x%x, device number: 0x%x, major version: 0x%x, minor version: 0x%x\n",
 		    plat_priv->device_version.family_number,
@@ -5365,8 +5374,8 @@ static void cnss_pci_config_regs(struct cnss_pci_data *pci_priv)
 	}
 }
 
-#if !IS_ENABLED(CONFIG_ARCH_QCOM)
-static int cnss_pci_of_reserved_mem_device_init(struct cnss_pci_data *pci_priv)
+#if !IS_ENABLED(CONFIG_PCI_MSM)
+int cnss_pci_of_reserved_mem_device_init(struct cnss_pci_data *pci_priv)
 {
 	return 0;
 }
@@ -5415,7 +5424,7 @@ static irqreturn_t cnss_pci_wake_handler(int irq, void *data)
  *
  * Return: 0 for success or skip, negative value for error
  */
-static int cnss_pci_wake_gpio_init(struct cnss_pci_data *pci_priv)
+int cnss_pci_wake_gpio_init(struct cnss_pci_data *pci_priv)
 {
 	struct cnss_plat_data *plat_priv = pci_priv->plat_priv;
 	struct device *dev = &plat_priv->plat_dev->dev;
@@ -5462,7 +5471,7 @@ out:
 	return ret;
 }
 
-static void cnss_pci_wake_gpio_deinit(struct cnss_pci_data *pci_priv)
+void cnss_pci_wake_gpio_deinit(struct cnss_pci_data *pci_priv)
 {
 	if (pci_priv->wake_gpio < 0)
 		return;
