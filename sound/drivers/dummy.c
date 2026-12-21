@@ -51,7 +51,7 @@ static int index[SNDRV_CARDS] = SNDRV_DEFAULT_IDX;	/* Index 0-MAX */
 static char *id[SNDRV_CARDS] = SNDRV_DEFAULT_STR;	/* ID for this card */
 static bool enable[SNDRV_CARDS] = {1, [1 ... (SNDRV_CARDS - 1)] = 0};
 static char *model[SNDRV_CARDS] = {[0 ... (SNDRV_CARDS - 1)] = NULL};
-static int pcm_devs[SNDRV_CARDS] = {[0 ... (SNDRV_CARDS - 1)] = 1};
+static int pcm_devs[SNDRV_CARDS] = {5, [1 ... (SNDRV_CARDS - 1)] = 1};
 static int pcm_substreams[SNDRV_CARDS] = {[0 ... (SNDRV_CARDS - 1)] = 8};
 //static int midi_devs[SNDRV_CARDS] = {[0 ... (SNDRV_CARDS - 1)] = 2};
 static int mixer_volume_level_min = USE_MIXER_VOLUME_LEVEL_MIN;
@@ -694,7 +694,17 @@ static int snd_card_dummy_pcm(struct snd_dummy *dummy, int device,
 	const struct snd_pcm_ops *ops;
 	int err;
 
-	err = snd_pcm_new(dummy->card, "Dummy PCM", device,
+	static const char * const qcom_be_pcm_names[] = {
+		"TDM-LPAIF-RX-TERTIARY",
+		"CODEC_DMA-LPAIF_VA-TX-0",
+		"CODEC_DMA-LPAIF_RXTX-TX-3",
+		"CODEC_DMA-LPAIF_RXTX-RX-0",
+		"TDM-LPAIF-RX-TERTIARY-VIRT-0",
+	};
+	const char *pcm_name = (device >= 0 && device < ARRAY_SIZE(qcom_be_pcm_names)) ?
+		qcom_be_pcm_names[device] : "Dummy PCM";
+
+	err = snd_pcm_new(dummy->card, pcm_name, device,
 			       substreams, substreams, &pcm);
 	if (err < 0)
 		return err;
@@ -707,7 +717,7 @@ static int snd_card_dummy_pcm(struct snd_dummy *dummy, int device,
 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_CAPTURE, ops);
 	pcm->private_data = dummy;
 	pcm->info_flags = 0;
-	strscpy(pcm->name, "Dummy PCM");
+	strscpy(pcm->name, pcm_name, sizeof(pcm->name));
 	if (!fake_buffer) {
 		snd_pcm_set_managed_buffer_all(pcm,
 			SNDRV_DMA_TYPE_CONTINUOUS,
@@ -1035,6 +1045,74 @@ static void dummy_proc_init(struct snd_dummy *chip)
 #define dummy_proc_init(x)
 #endif /* CONFIG_SND_DEBUG && CONFIG_SND_PROC_FS */
 
+static int qcom_dummy_bytes_info(struct snd_kcontrol *kcontrol,
+				 struct snd_ctl_elem_info *uinfo)
+{
+	uinfo->type = SNDRV_CTL_ELEM_TYPE_BYTES;
+	uinfo->count = 512;
+	return 0;
+}
+
+static int qcom_dummy_bytes_get(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	return 0;
+}
+
+static int qcom_dummy_bytes_put(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	return 0;
+}
+
+static int qcom_dummy_int_info(struct snd_kcontrol *kcontrol,
+			       struct snd_ctl_elem_info *uinfo)
+{
+	uinfo->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
+	uinfo->count = 4;
+	uinfo->value.integer.min = 0;
+	uinfo->value.integer.max = 192000;
+	return 0;
+}
+
+static void qcom_snd_dummy_add_pal_ctls(struct snd_card *card)
+{
+	static const char * const be_names[] = {
+		"CODEC_DMA-LPAIF_VA-TX-0",
+		"CODEC_DMA-LPAIF_RXTX-TX-3",
+		"TDM-LPAIF-RX-TERTIARY",
+		"TDM-LPAIF-RX-TERTIARY-VIRT-0",
+	};
+	static const char * const byte_suffixes[] = {
+		"metadata", "setParam", "getParam", "setParamTag",
+		"getTaggedInfo", "event", "connect", "control", "loopback",
+	};
+	char name[64];
+	int i, j;
+
+	for (i = 0; i < ARRAY_SIZE(be_names); i++) {
+		struct snd_kcontrol_new knew = {
+			.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+			.access = SNDRV_CTL_ELEM_ACCESS_READWRITE,
+			.info = qcom_dummy_int_info,
+			.get = qcom_dummy_bytes_get,
+			.put = qcom_dummy_bytes_put,
+		};
+
+		snprintf(name, sizeof(name), "%s rate ch fmt", be_names[i]);
+		knew.name = name;
+		snd_ctl_add(card, snd_ctl_new1(&knew, NULL));
+
+		knew.info = qcom_dummy_bytes_info;
+		for (j = 0; j < ARRAY_SIZE(byte_suffixes); j++) {
+			snprintf(name, sizeof(name), "%s %s",
+				 be_names[i], byte_suffixes[j]);
+			knew.name = name;
+			snd_ctl_add(card, snd_ctl_new1(&knew, NULL));
+		}
+	}
+}
+
 static int snd_dummy_probe(struct platform_device *devptr)
 {
 	struct snd_card *card;
@@ -1108,9 +1186,11 @@ static int snd_dummy_probe(struct platform_device *devptr)
 	err = snd_card_dummy_new_mixer(dummy);
 	if (err < 0)
 		return err;
+	qcom_snd_dummy_add_pal_ctls(card);
 	strscpy(card->driver, "Dummy");
-	strscpy(card->shortname, "Dummy");
-	sprintf(card->longname, "Dummy %i", dev + 1);
+	strscpy(card->shortname, id[dev] ? id[dev] : "Dummy",
+		sizeof(card->shortname));
+	sprintf(card->longname, "%s %i", card->shortname, dev + 1);
 
 	dummy_proc_init(dummy);
 
@@ -1159,6 +1239,37 @@ static void snd_dummy_unregister_all(void)
 	free_fake_buffer();
 }
 
+static ssize_t qcom_snd_online_show(struct kobject *kobj,
+				    struct kobj_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "1\n");
+}
+
+static ssize_t qcom_snd_online_store(struct kobject *kobj,
+				     struct kobj_attribute *attr,
+				     const char *buf, size_t count)
+{
+	return count;
+}
+
+static struct kobj_attribute qcom_card_state_attr =
+	__ATTR(card_state, 0664, qcom_snd_online_show, qcom_snd_online_store);
+static struct kobj_attribute qcom_aud_dev_state_attr =
+	__ATTR(state, 0664, qcom_snd_online_show, qcom_snd_online_store);
+
+static void qcom_snd_dummy_sysfs_init(void)
+{
+	struct kobject *k1, *k2;
+
+	k1 = kobject_create_and_add("snd_card", kernel_kobj);
+	if (k1)
+		WARN_ON(sysfs_create_file(k1, &qcom_card_state_attr.attr));
+
+	k2 = kobject_create_and_add("aud_dev", kernel_kobj);
+	if (k2)
+		WARN_ON(sysfs_create_file(k2, &qcom_aud_dev_state_attr.attr));
+}
+
 static int __init alsa_card_dummy_init(void)
 {
 	int i, cards, err;
@@ -1196,6 +1307,7 @@ static int __init alsa_card_dummy_init(void)
 		snd_dummy_unregister_all();
 		return -ENODEV;
 	}
+	qcom_snd_dummy_sysfs_init();
 	return 0;
 }
 
