@@ -341,6 +341,38 @@
 			reg = <0x0 0xb8000000 0x0 0x2b00000>;
 			no-map;
 		};
+
+		/*
+		 * M3.x TEE: qseecom heaps.  The vendor firmware carves these as
+		 * dynamic shared-dma-pools below 4 GiB with 4 MiB alignment and
+		 * marks them reusable.  qseecom/smcinvoke look them up by phandle
+		 * (qseecom_mem / qseecom_ta_mem / user_contig_mem) to register
+		 * them with the TEE shared-memory bridge.  Sizes and alignment
+		 * are copied verbatim from the stock runtime FDT.
+		 */
+		user_contig_region: user-contig-region {
+			compatible = "shared-dma-pool";
+			alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
+			reusable;
+			alignment = <0x0 0x400000>;
+			size = <0x0 0x1000000>;
+		};
+
+		qseecom_region: qseecom-region {
+			compatible = "shared-dma-pool";
+			alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
+			reusable;
+			alignment = <0x0 0x400000>;
+			size = <0x0 0x2400000>;
+		};
+
+		qseecom_ta_region: qseecom-ta-region {
+			compatible = "shared-dma-pool";
+			alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
+			reusable;
+			alignment = <0x0 0x400000>;
+			size = <0x0 0x2000000>;
+		};
 	};
 
 	vph_pwr: vph-pwr-regulator {
@@ -520,6 +552,80 @@
 	};
 };
 
+/*
+ * M3.x TEE: Qualcomm QSEECom communicator.  Node and properties are taken
+ * from the stock runtime FDT (qseecom@c1700000); the driver reads the three
+ * heap phandles, the CE instance numbering, and behaviour flags such as
+ * qcom,no-clock-support (QSEE clock is controlled by the secure side on this
+ * SoC) and qcom,appsbl-qseecom-support (ABL has already loaded cmnlib).
+ */
+&soc {
+	qseecom: qseecom@c1700000 {
+		compatible = "qcom,qseecom";
+
+		memory-region = <&qseecom_region>;
+		qseecom_mem = <&qseecom_region>;
+		qseecom_ta_mem = <&qseecom_ta_region>;
+		user_contig_mem = <&user_contig_region>;
+
+		qcom,hlos-num-ce-hw-instances = <1>;
+		qcom,hlos-ce-hw-instance = <0>;
+		qcom,qsee-ce-hw-instance = <0>;
+		qcom,disk-encrypt-pipe-pair = <2>;
+		qcom,no-clock-support;
+		qcom,appsbl-qseecom-support;
+		qcom,commonlib64-loaded-by-uefi;
+		qcom,qsee-reentrancy-support = <2>;
+	};
+};
+
+/*
+ * M3.x TEE: Qualcomm dma-buf heaps.  libQSEEComAPI allocates its send
+ * buffers from a dma-heap named "qcom,qseecom" (and the TA heap from
+ * "qcom,qseecom-ta"), which the vendor kernel registers from this node.
+ * Only the heaps whose reserved-memory regions exist on this board are
+ * listed; names, types (2 = CMA) and flags match the stock runtime FDT.
+ */
+&soc {
+	qcom_dma_heaps: qcom,dma-heaps {
+		compatible = "qcom,dma-heaps";
+
+		qcom_qseecom_heap: qcom,qseecom {
+			qcom,dma-heap-name = "qcom,qseecom";
+			qcom,dma-heap-type = <2>;
+			qcom,uncached-heap;
+			memory-region = <&qseecom_region>;
+		};
+
+		qcom_qseecom_ta_heap: qcom,qseecom_ta {
+			qcom,dma-heap-name = "qcom,qseecom-ta";
+			qcom,dma-heap-type = <2>;
+			memory-region = <&qseecom_ta_region>;
+		};
+
+		qcom_user_contig_heap: qcom,user_contig {
+			qcom,dma-heap-name = "qcom,user-contig";
+			qcom,dma-heap-type = <2>;
+			memory-region = <&user_contig_region>;
+		};
+	};
+};
+
+&{/firmware} {
+	/*
+	 * TEE shared-memory bridge.  Must probe (SCM call
+	 * qcom_scm_enable_shm_bridge) before qseecom registers its heaps;
+	 * qtee_shmbridge_driver_init() is hooked from qcom_scm_init().
+	 */
+	qtee_shmbridge {
+		compatible = "qcom,tee-shared-memory-bridge";
+	};
+
+	qcom_smcinvoke {
+		compatible = "qcom,smcinvoke";
+	};
+};
+
 &apps_rsc {
 	regulators-0 {
 		compatible = "qcom,pm8350-rpmh-regulators";
@@ -640,7 +746,7 @@
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
-		ldo12 {
+		pm8350c_l12: ldo12 {
 			regulator-name = "pm8350c_l12";
 			regulator-min-microvolt = <1800000>;
 			regulator-max-microvolt = <1800000>;
@@ -649,7 +755,7 @@
 			regulator-always-on;
 		};
 
-		ldo13 {
+		pm8350c_l13: ldo13 {
 			regulator-name = "pm8350c_l13";
 			regulator-min-microvolt = <3304000>;
 			regulator-max-microvolt = <3304000>;
@@ -1483,17 +1589,41 @@
 };
 
 &remoteproc_adsp {
-	firmware-name = "qcom/sm8475/liuqin/adsp.mbn";
+	firmware-name = "adsp.mdt";
 	status = "okay";
 };
 
+&remoteproc_adsp_glink {
+	gpr {
+		reg = <2>;
+
+		audio-pkt@17 {
+			compatible = "qcom,audio-pkt";
+			reg = <0x17>;
+			qcom,audiopkt-ch-name = "apr_audio_svc";
+		};
+	};
+};
+
+&soc {
+	qcom,msm-audio-ion {
+		compatible = "qcom,msm-audio-ion";
+		qcom,smmu-version = <2>;
+		qcom,smmu-enabled;
+		iommus = <&apps_smmu 0x1801 0x0>;
+		qcom,iommu-dma-addr-pool = <0x10000000 0x10000000>;
+		qcom,smmu-sid-mask = <0x0 0x0f>;
+		dma-coherent;
+	};
+};
+
 &remoteproc_cdsp {
-	firmware-name = "qcom/sm8475/liuqin/cdsp.mbn";
+	firmware-name = "cdsp.mdt";
 	status = "okay";
 };
 
 &remoteproc_slpi {
-	firmware-name = "qcom/sm8475/liuqin/slpi.mbn";
+	firmware-name = "slpi.mdt";
 	status = "okay";
 };
 
@@ -2135,3 +2265,349 @@
 &crypto {
 	status = "disabled";
 };
+
+/*
+ * UFS Inline Crypto Engine HWKM (0x01d90000+0x9000) and TME QMP mailbox
+ * (SMEM 629 + IPCC_CLIENT_TME=23) required for HyperOS wrappedkey_v0 /data.
+ */
+&ice {
+	reg = <0 0x01d88000 0 0x8000>,
+	      <0 0x01d90000 0 0x9000>;
+	reg-names = "ice", "hwkm";
+};
+
+&soc {
+	qmp_tme: qcom,qmp-tme {
+		compatible = "qcom,qmp-mbox";
+		qcom,remote-pid = <0x0e>;
+		mboxes = <&ipcc IPCC_CLIENT_TME 0>;
+		mbox-names = "tme_qmp";
+		interrupt-parent = <&ipcc>;
+		interrupts = <IPCC_CLIENT_TME 0 IRQ_TYPE_EDGE_RISING>;
+		label = "tme";
+		qcom,early-boot;
+		priority = <0>;
+		mbox-desc-offset = <0>;
+		#mbox-cells = <1>;
+	};
+
+	tmecom_qmp_client: qcom,tmecom-qmp-client {
+		compatible = "qcom,tmecom-qmp-client";
+		mboxes = <&qmp_tme 0>;
+		mbox-names = "tmecom";
+		label = "tmecom";
+	};
+
+	/*
+	 * Genpd-to-regulator bridges for vendor msm_kgsl (and later SDE).
+	 * Mainline gpucc/dispcc expose GDSCs as genpd power-domains while
+	 * vendor GPU/Display drivers expect regulator supplies.
+	 */
+	gpu_cc_cx_gdsc_reg: regulator-gpu-cx-gdsc {
+		compatible = "qcom,genpd-regulator";
+		regulator-name = "gpu_cc_cx_gdsc";
+		power-domains = <&gpucc GPU_CX_GDSC>;
+	};
+
+	gpu_cc_gx_gdsc_reg: regulator-gpu-gx-gdsc {
+		compatible = "qcom,genpd-regulator";
+		regulator-name = "gpu_cc_gx_gdsc";
+		power-domains = <&gpucc GPU_GX_GDSC>;
+	};
+
+	/*
+	 * Vendor Adreno 730v3 (msm_kgsl) for HyperOS 3 /vendor/lib64/egl/libGLESv2_adreno.so.
+	 * Mainline &gpu / &gmu stay disabled; mainline &gpucc and &adreno_smmu are shared.
+	 */
+	msm_gpu: qcom,kgsl-3d0@3d00000 {
+		compatible = "qcom,adreno-gpu-gen7-4-0", "qcom,kgsl-3d0";
+		status = "okay";
+		reg = <0x0 0x03d00000 0x0 0x40000>,
+		      <0x0 0x03d61000 0x0 0x800>,
+		      <0x0 0x03d50000 0x0 0x10000>,
+		      <0x0 0x03d8b000 0x0 0x2000>,
+		      <0x0 0x03d9e000 0x0 0x1000>,
+		      <0x0 0x10900000 0x0 0x80000>,
+		      <0x0 0x00634000 0x0 0x1000>;
+		reg-names = "kgsl_3d0_reg_memory", "cx_dbgc", "rscc",
+			    "isense_cntl", "cx_misc", "qdss_gfx", "rdpm_cx";
+		interrupts = <GIC_SPI 300 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 286 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "kgsl_3d0_irq", "freq_limiter_irq";
+		resets = <&gpucc 8>;
+		reset-names = "freq_limiter_irq_clear";
+		clocks = <&gcc GCC_GPU_MEMNOC_GFX_CLK>,
+			 <&gcc GCC_GPU_SNOC_DVM_GFX_CLK>,
+			 <&gpucc GPU_CC_AHB_CLK>,
+			 <&aoss_qmp>;
+		clock-names = "gcc_gpu_memnoc_gfx", "gcc_gpu_snoc_dvm_gfx",
+			      "gpu_cc_ahb", "apb_pclk";
+		qcom,gpu-model = "Adreno730v3";
+		qcom,chipid = <0x7030002>;
+		qcom,initial-pwrlevel = <11>;
+		qcom,no-nap;
+		qcom,min-access-length = <32>;
+		qcom,ubwc-mode = <4>;
+		qcom,gpu-qdss-stm = <0x161c0000 0x40000>;
+		interconnects = <&gem_noc MASTER_GFX3D 0 &mc_virt SLAVE_EBI1 0>;
+		interconnect-names = "gpu_icc_path";
+		qcom,bus-table-cnoc = <0 100>;
+		qcom,bus-table-ddr = <0 781250 1761718 2136718 2660156 3000000
+				      6074218 6671875 8171875 10687500 12484375 13085937>;
+		#cooling-cells = <2>;
+
+		zap-shader {
+			memory-region = <&gpu_micro_code_mem>;
+		};
+
+		qcom,gpu-pwrlevels {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			compatible = "qcom,gpu-pwrlevels";
+
+			qcom,gpu-pwrlevel@0 {
+				reg = <0>;
+				qcom,gpu-freq = <900000000>;
+				qcom,level = <416>;
+				qcom,bus-freq = <11>;
+				qcom,bus-min = <11>;
+				qcom,bus-max = <11>;
+				qcom,acd-level = <0x882b5ffd>;
+				qcom,cx-level = <416>;
+			};
+
+			qcom,gpu-pwrlevel@1 {
+				reg = <1>;
+				qcom,gpu-freq = <862000000>;
+				qcom,level = <384>;
+				qcom,bus-freq = <11>;
+				qcom,bus-min = <11>;
+				qcom,bus-max = <11>;
+				qcom,acd-level = <0x882b5ffd>;
+				qcom,cx-level = <384>;
+			};
+
+			qcom,gpu-pwrlevel@2 {
+				reg = <2>;
+				qcom,gpu-freq = <815000000>;
+				qcom,level = <320>;
+				qcom,bus-freq = <11>;
+				qcom,bus-min = <10>;
+				qcom,bus-max = <11>;
+				qcom,acd-level = <0x882b5ffd>;
+				qcom,cx-level = <320>;
+			};
+
+			qcom,gpu-pwrlevel@3 {
+				reg = <3>;
+				qcom,gpu-freq = <765000000>;
+				qcom,level = <256>;
+				qcom,bus-freq = <10>;
+				qcom,bus-min = <9>;
+				qcom,bus-max = <11>;
+				qcom,acd-level = <0x882c5ffd>;
+				qcom,cx-level = <256>;
+			};
+
+			qcom,gpu-pwrlevel@4 {
+				reg = <4>;
+				qcom,gpu-freq = <710000000>;
+				qcom,level = <224>;
+				qcom,bus-freq = <10>;
+				qcom,bus-min = <6>;
+				qcom,bus-max = <11>;
+				qcom,acd-level = <0x882c5ffd>;
+				qcom,cx-level = <256>;
+			};
+
+			qcom,gpu-pwrlevel@5 {
+				reg = <5>;
+				qcom,gpu-freq = <645000000>;
+				qcom,level = <192>;
+				qcom,bus-freq = <8>;
+				qcom,bus-min = <6>;
+				qcom,bus-max = <9>;
+				qcom,acd-level = <0x882d5ffd>;
+				qcom,cx-level = <192>;
+			};
+
+			qcom,gpu-pwrlevel@6 {
+				reg = <6>;
+				qcom,gpu-freq = <580000000>;
+				qcom,level = <144>;
+				qcom,bus-freq = <8>;
+				qcom,bus-min = <6>;
+				qcom,bus-max = <9>;
+				qcom,acd-level = <0x882e5ffd>;
+				qcom,cx-level = <192>;
+			};
+
+			qcom,gpu-pwrlevel@7 {
+				reg = <7>;
+				qcom,gpu-freq = <515000000>;
+				qcom,level = <128>;
+				qcom,bus-freq = <6>;
+				qcom,bus-min = <6>;
+				qcom,bus-max = <8>;
+				qcom,acd-level = <0x882e5ffd>;
+				qcom,cx-level = <128>;
+			};
+
+			qcom,gpu-pwrlevel@8 {
+				reg = <8>;
+				qcom,gpu-freq = <439000000>;
+				qcom,level = <96>;
+				qcom,bus-freq = <6>;
+				qcom,bus-min = <3>;
+				qcom,bus-max = <8>;
+				qcom,acd-level = <0xc0285ffd>;
+				qcom,cx-level = <128>;
+			};
+
+			qcom,gpu-pwrlevel@9 {
+				reg = <9>;
+				qcom,gpu-freq = <364000000>;
+				qcom,level = <80>;
+				qcom,bus-freq = <3>;
+				qcom,bus-min = <1>;
+				qcom,bus-max = <6>;
+				qcom,acd-level = <0xc0285ffd>;
+				qcom,cx-level = <128>;
+			};
+
+			qcom,gpu-pwrlevel@10 {
+				reg = <10>;
+				qcom,gpu-freq = <324000000>;
+				qcom,level = <64>;
+				qcom,bus-freq = <2>;
+				qcom,bus-min = <1>;
+				qcom,bus-max = <6>;
+				qcom,acd-level = <0xc02a5ffd>;
+				qcom,cx-level = <64>;
+			};
+
+			qcom,gpu-pwrlevel@11 {
+				reg = <11>;
+				qcom,gpu-freq = <285000000>;
+				qcom,level = <56>;
+				qcom,bus-freq = <2>;
+				qcom,bus-min = <1>;
+				qcom,bus-max = <5>;
+				qcom,acd-level = <0xc02c5ffd>;
+				qcom,cx-level = <64>;
+			};
+
+			qcom,gpu-pwrlevel@12 {
+				reg = <12>;
+				qcom,gpu-freq = <220000000>;
+				qcom,level = <48>;
+				qcom,bus-freq = <2>;
+				qcom,bus-min = <1>;
+				qcom,bus-max = <5>;
+				qcom,acd-level = <0xc8285ffd>;
+				qcom,cx-level = <64>;
+			};
+		};
+
+		qcom,gpu-mempools {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			compatible = "qcom,gpu-mempools";
+
+			qcom,gpu-mempool@0 {
+				reg = <0>;
+				qcom,mempool-page-size = <0x1000>;
+				qcom,mempool-reserved = <0x800>;
+			};
+
+			qcom,gpu-mempool@1 {
+				reg = <1>;
+				qcom,mempool-page-size = <0x2000>;
+				qcom,mempool-reserved = <0x400>;
+			};
+
+			qcom,gpu-mempool@2 {
+				reg = <2>;
+				qcom,mempool-page-size = <0x10000>;
+				qcom,mempool-reserved = <0x100>;
+			};
+
+			qcom,gpu-mempool@3 {
+				reg = <3>;
+				qcom,mempool-page-size = <0x20000>;
+				qcom,mempool-reserved = <0x80>;
+			};
+
+			qcom,gpu-mempool@4 {
+				reg = <4>;
+				qcom,mempool-page-size = <0x40000>;
+				qcom,mempool-reserved = <0x50>;
+			};
+
+			qcom,gpu-mempool@5 {
+				reg = <5>;
+				qcom,mempool-page-size = <0x100000>;
+				qcom,mempool-reserved = <0x20>;
+			};
+		};
+	};
+
+	kgsl_smmu: qcom,kgsl-iommu@3da0000 {
+		compatible = "qcom,kgsl-smmu-v2";
+		reg = <0x0 0x03da0000 0x0 0x40000>;
+		vddcx-supply = <&gpu_cc_cx_gdsc_reg>;
+
+		gfx3d_user {
+			compatible = "qcom,smmu-kgsl-cb";
+			iommus = <&adreno_smmu 0 0x400>;
+			qcom,iommu-dma = "disabled";
+		};
+
+		gfx3d_lpac {
+			compatible = "qcom,smmu-kgsl-cb";
+			iommus = <&adreno_smmu 1 0x400>;
+			qcom,iommu-dma = "disabled";
+		};
+
+		gfx3d_secure {
+			compatible = "qcom,smmu-kgsl-cb";
+			iommus = <&adreno_smmu 2 0x400>;
+			qcom,iommu-dma = "disabled";
+		};
+	};
+
+	kgsl_gmu: qcom,gmu@3d69000 {
+		compatible = "qcom,gen7-gmu";
+		reg = <0x0 0x03d68000 0x0 0x37000>,
+		      <0x0 0x0b290000 0x0 0x10000>,
+		      <0x0 0x03d40000 0x0 0x10000>;
+		reg-names = "gmu", "gmu_pdc", "gmu_ao_blk_dec0";
+		interrupts = <GIC_SPI 304 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 305 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "hfi", "gmu";
+		regulator-names = "vddcx", "vdd";
+		vddcx-supply = <&gpu_cc_cx_gdsc_reg>;
+		vdd-supply = <&gpu_cc_gx_gdsc_reg>;
+		clocks = <&gpucc GPU_CC_CX_GMU_CLK>,
+			 <&gpucc GPU_CC_CXO_CLK>,
+			 <&gcc GCC_DDRSS_GPU_AXI_CLK>,
+			 <&gcc GCC_GPU_MEMNOC_GFX_CLK>,
+			 <&gpucc GPU_CC_AHB_CLK>,
+			 <&gpucc GPU_CC_HUB_CX_INT_CLK>,
+			 <&aoss_qmp>;
+		clock-names = "gmu_clk", "cxo_clk", "axi_clk",
+			      "memnoc_clk", "ahb_clk", "hub_clk", "apb_pclk";
+		iommus = <&adreno_smmu 5 0x400>;
+		qcom,iommu-dma = "disabled";
+	};
+};
+
+&gpu {
+	status = "disabled";
+};
+
+&gmu {
+	status = "disabled";
+};
+
+#include "sm8475-liuqin-sde-display.dtsi"
