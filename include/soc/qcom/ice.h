@@ -30,5 +30,7 @@ int qcom_ice_import_key(struct qcom_ice *ice,
 			const u8 *raw_key, size_t raw_key_size,
 			u8 lt_key[BLK_CRYPTO_MAX_HW_WRAPPED_KEY_SIZE]);
 struct qcom_ice *devm_of_qcom_ice_get(struct device *dev);
+void __iomem *qcom_ice_get_base_mmio(struct qcom_ice *ice);
+void __iomem *qcom_ice_get_hwkm_mmio(struct qcom_ice *ice);
 
 #endif /* __QCOM_ICE_H__ */

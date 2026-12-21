@@ -19,7 +19,10 @@
 #include <linux/time.h>
 #include <linux/unaligned.h>
 #include <linux/units.h>
+#include <linux/blk-crypto.h>
+#include <linux/blk-crypto-profile.h>
 
+#include <linux/crypto-qti-common.h>
 #include <soc/qcom/ice.h>
 
 #include <ufs/ufshcd.h>
@@ -163,7 +166,118 @@ static inline void ufs_qcom_ice_enable(struct ufs_qcom_host *host)
 		qcom_ice_enable(host->ice);
 }
 
-static const struct blk_crypto_ll_ops ufs_qcom_crypto_ops; /* forward decl */
+/*
+ * Program an ICE keyslot via the vendor HWKM + TME + TZ SCM path
+ * (crypto-qti-hwkm.c / hwkm.c / tmecom), matching stock SM8475 behavior for
+ * HyperOS wrappedkey_v0 (/data metadata + file encryption).
+ */
+static void ufs_qcom_get_ice_mmio(struct ufs_qcom_host *host,
+				  struct ice_mmio_data *mmio)
+{
+	mmio->ice_base_mmio = qcom_ice_get_base_mmio(host->ice);
+#if IS_ENABLED(CONFIG_QTI_HW_KEY_MANAGER)
+	mmio->ice_hwkm_mmio = qcom_ice_get_hwkm_mmio(host->ice);
+#endif
+}
+
+static int ufs_qcom_ice_keyslot_program(struct blk_crypto_profile *profile,
+					const struct blk_crypto_key *key,
+					unsigned int slot)
+{
+	struct ufs_hba *hba = container_of(profile, struct ufs_hba, crypto_profile);
+	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
+	struct ice_mmio_data mmio_data;
+	u8 data_unit_mask;
+	int cap_idx = -1;
+	int i, err;
+
+	if (!key || key->crypto_cfg.crypto_mode != BLK_ENCRYPTION_MODE_AES_256_XTS)
+		return -EOPNOTSUPP;
+
+	data_unit_mask = key->crypto_cfg.data_unit_size / 512;
+	for (i = 0; i < hba->crypto_capabilities.num_crypto_cap; i++) {
+		if (hba->crypto_cap_array[i].algorithm_id == UFS_CRYPTO_ALG_AES_XTS &&
+		    hba->crypto_cap_array[i].key_size == UFS_CRYPTO_KEY_SIZE_256 &&
+		    (hba->crypto_cap_array[i].sdus_mask & data_unit_mask)) {
+			cap_idx = i;
+			break;
+		}
+	}
+	if (cap_idx < 0)
+		return -EOPNOTSUPP;
+
+	ufshcd_hold(hba);
+
+	ufs_qcom_get_ice_mmio(host, &mmio_data);
+	err = crypto_qti_keyslot_program(&mmio_data, key, slot,
+					 data_unit_mask, cap_idx);
+	if (err)
+		dev_err(hba->dev, "HWKM keyslot_program(slot=%u, cap=%d) failed: %d\n",
+			slot, cap_idx, err);
+	else
+		dev_info_once(hba->dev, "HWKM keyslot_program succeeded (slot=%u, size=%u)\n",
+			      slot, key->size);
+
+	ufshcd_release(hba);
+	return err;
+}
+
+static int ufs_qcom_ice_keyslot_evict(struct blk_crypto_profile *profile,
+				      const struct blk_crypto_key *key,
+				      unsigned int slot)
+{
+	struct ufs_hba *hba = container_of(profile, struct ufs_hba, crypto_profile);
+	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
+	struct ice_mmio_data mmio_data;
+	int err;
+
+	/*
+	 * Note: crypto_qti_invalidate_key() returns 0 without calling TZ when
+	 * HWKM has not yet been initialized (e.g. during ufshcd_init_crypto()
+	 * at boot probe), matching stock crypto-qti-hwkm.c.
+	 */
+	ufshcd_hold(hba);
+
+	ufs_qcom_get_ice_mmio(host, &mmio_data);
+	err = crypto_qti_keyslot_evict(&mmio_data, slot);
+	if (err)
+		dev_err(hba->dev, "HWKM keyslot_evict(slot=%u) failed: %d\n",
+			slot, err);
+
+	ufshcd_release(hba);
+	return err;
+}
+
+static int ufs_qcom_ice_derive_sw_secret(struct blk_crypto_profile *profile,
+					 const u8 *eph_key, size_t eph_key_size,
+					 u8 sw_secret[BLK_CRYPTO_SW_SECRET_SIZE])
+{
+	struct ufs_hba *hba = container_of(profile, struct ufs_hba, crypto_profile);
+	int err;
+
+	ufshcd_hold(hba);
+
+	err = crypto_qti_derive_raw_secret(eph_key, eph_key_size,
+					   sw_secret, BLK_CRYPTO_SW_SECRET_SIZE);
+	if (err)
+		dev_err(hba->dev, "HWKM derive_sw_secret(size=%zu) failed: %d\n",
+			eph_key_size, err);
+	else
+		dev_info_once(hba->dev, "HWKM derive_sw_secret succeeded (size=%zu)\n",
+			      eph_key_size);
+
+	ufshcd_release(hba);
+	return err;
+}
+
+static const struct blk_crypto_ll_ops ufs_qcom_crypto_ops = {
+	.keyslot_program	= ufs_qcom_ice_keyslot_program,
+	.keyslot_evict		= ufs_qcom_ice_keyslot_evict,
+	.derive_sw_secret	= ufs_qcom_ice_derive_sw_secret,
+	.import_key		= ufs_qcom_ice_import_key,
+	.generate_key		= ufs_qcom_ice_generate_key,
+	.prepare_key		= ufs_qcom_ice_prepare_key,
+};
 
 static int ufs_qcom_ice_init(struct ufs_qcom_host *host)
 {
@@ -171,10 +285,7 @@ static int ufs_qcom_ice_init(struct ufs_qcom_host *host)
 	struct blk_crypto_profile *profile = &hba->crypto_profile;
 	struct device *dev = hba->dev;
 	struct qcom_ice *ice;
-	union ufs_crypto_capabilities caps;
-	union ufs_crypto_cap_entry cap;
-	int err;
-	int i;
+	int err, i;
 
 	ice = devm_of_qcom_ice_get(dev);
 	if (IS_ERR(ice)) {
@@ -187,38 +298,47 @@ static int ufs_qcom_ice_init(struct ufs_qcom_host *host)
 
 	host->ice = ice;
 
-	/* Initialize the blk_crypto_profile */
+	if (!IS_ENABLED(CONFIG_QTI_CRYPTO_COMMON) ||
+	    !qcom_ice_get_hwkm_mmio(ice)) {
+		hba->caps |= UFSHCD_CAP_CRYPTO;
+		return 0;
+	}
 
-	caps.reg_val = cpu_to_le32(ufshcd_readl(hba, REG_UFS_CCAP));
+	hba->crypto_capabilities.reg_val =
+		cpu_to_le32(ufshcd_readl(hba, REG_UFS_CCAP));
+	hba->crypto_cfg_register =
+		(u32)hba->crypto_capabilities.config_array_ptr * 0x100;
+	hba->crypto_cap_array =
+		devm_kcalloc(dev, hba->crypto_capabilities.num_crypto_cap,
+			     sizeof(hba->crypto_cap_array[0]), GFP_KERNEL);
+	if (!hba->crypto_cap_array)
+		return -ENOMEM;
 
-	/* The number of keyslots supported is (CFGC+1) */
-	err = devm_blk_crypto_profile_init(dev, profile, caps.config_count + 1);
+	err = devm_blk_crypto_profile_init(dev, profile,
+					   hba->crypto_capabilities.config_count + 1);
 	if (err)
 		return err;
 
 	profile->ll_ops = ufs_qcom_crypto_ops;
 	profile->max_dun_bytes_supported = 8;
-	profile->key_types_supported = qcom_ice_get_supported_key_type(ice);
+	profile->key_types_supported = BLK_CRYPTO_KEY_TYPE_HW_WRAPPED;
 	profile->dev = dev;
 
-	/*
-	 * Currently this driver only supports AES-256-XTS.  All known versions
-	 * of ICE support it, but to be safe make sure it is really declared in
-	 * the crypto capability registers.  The crypto capability registers
-	 * also give the supported data unit size(s).
-	 */
-	for (i = 0; i < caps.num_crypto_cap; i++) {
-		cap.reg_val = cpu_to_le32(ufshcd_readl(hba,
-						       REG_UFS_CRYPTOCAP +
-						       i * sizeof(__le32)));
-		if (cap.algorithm_id == UFS_CRYPTO_ALG_AES_XTS &&
-		    cap.key_size == UFS_CRYPTO_KEY_SIZE_256)
+	for (i = 0; i < hba->crypto_capabilities.num_crypto_cap; i++) {
+		hba->crypto_cap_array[i].reg_val =
+			cpu_to_le32(ufshcd_readl(hba,
+						 REG_UFS_CRYPTOCAP +
+						 i * sizeof(__le32)));
+		if (hba->crypto_cap_array[i].algorithm_id == UFS_CRYPTO_ALG_AES_XTS &&
+		    hba->crypto_cap_array[i].key_size == UFS_CRYPTO_KEY_SIZE_256)
 			profile->modes_supported[BLK_ENCRYPTION_MODE_AES_256_XTS] |=
-				cap.sdus_mask * 512;
+				hba->crypto_cap_array[i].sdus_mask * 512;
 	}
 
 	hba->caps |= UFSHCD_CAP_CRYPTO;
 	hba->quirks |= UFSHCD_QUIRK_CUSTOM_CRYPTO_PROFILE;
+	dev_info(dev, "UFS ICE HWKM custom blk-crypto profile registered (%u slots)\n",
+		 hba->crypto_capabilities.config_count + 1);
 	return 0;
 }
 
@@ -232,49 +352,13 @@ static inline int ufs_qcom_ice_resume(struct ufs_qcom_host *host)
 
 static inline int ufs_qcom_ice_suspend(struct ufs_qcom_host *host)
 {
-	if (host->hba->caps & UFSHCD_CAP_CRYPTO)
+	if (host->hba->caps & UFSHCD_CAP_CRYPTO) {
+		if (host->hba->quirks & UFSHCD_QUIRK_CUSTOM_CRYPTO_PROFILE)
+			crypto_qti_disable();
 		return qcom_ice_suspend(host->ice);
+	}
 
 	return 0;
-}
-
-static int ufs_qcom_ice_keyslot_program(struct blk_crypto_profile *profile,
-					const struct blk_crypto_key *key,
-					unsigned int slot)
-{
-	struct ufs_hba *hba = ufs_hba_from_crypto_profile(profile);
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-	int err;
-
-	ufshcd_hold(hba);
-	err = qcom_ice_program_key(host->ice, slot, key);
-	ufshcd_release(hba);
-	return err;
-}
-
-static int ufs_qcom_ice_keyslot_evict(struct blk_crypto_profile *profile,
-				      const struct blk_crypto_key *key,
-				      unsigned int slot)
-{
-	struct ufs_hba *hba = ufs_hba_from_crypto_profile(profile);
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-	int err;
-
-	ufshcd_hold(hba);
-	err = qcom_ice_evict_key(host->ice, slot);
-	ufshcd_release(hba);
-	return err;
-}
-
-static int ufs_qcom_ice_derive_sw_secret(struct blk_crypto_profile *profile,
-					 const u8 *eph_key, size_t eph_key_size,
-					 u8 sw_secret[BLK_CRYPTO_SW_SECRET_SIZE])
-{
-	struct ufs_hba *hba = ufs_hba_from_crypto_profile(profile);
-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-
-	return qcom_ice_derive_sw_secret(host->ice, eph_key, eph_key_size,
-					 sw_secret);
 }
 
 static int ufs_qcom_ice_import_key(struct blk_crypto_profile *profile,
@@ -305,15 +389,6 @@ static int ufs_qcom_ice_prepare_key(struct blk_crypto_profile *profile,
 
 	return qcom_ice_prepare_key(host->ice, lt_key, lt_key_size, eph_key);
 }
-
-static const struct blk_crypto_ll_ops ufs_qcom_crypto_ops = {
-	.keyslot_program	= ufs_qcom_ice_keyslot_program,
-	.keyslot_evict		= ufs_qcom_ice_keyslot_evict,
-	.derive_sw_secret	= ufs_qcom_ice_derive_sw_secret,
-	.import_key		= ufs_qcom_ice_import_key,
-	.generate_key		= ufs_qcom_ice_generate_key,
-	.prepare_key		= ufs_qcom_ice_prepare_key,
-};
 
 #else
 
