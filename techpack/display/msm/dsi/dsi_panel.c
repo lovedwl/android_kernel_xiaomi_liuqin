@@ -652,8 +652,22 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 	case DSI_BACKLIGHT_DCS:
 		rc = dsi_panel_update_backlight(panel, bl_lvl);
 		break;
-	case DSI_BACKLIGHT_EXTERNAL:
+	case DSI_BACKLIGHT_EXTERNAL: {
+		struct backlight_device *ext_bd =
+			backlight_device_get_by_name("ktz8866-backlight");
+
+		if (ext_bd) {
+			u32 max_src = bl->bl_max_level ? bl->bl_max_level : 4095;
+			u32 max_dst = ext_bd->props.max_brightness ?
+				      ext_bd->props.max_brightness : 2047;
+			u32 scaled = bl_lvl ?
+				     max_t(u32, 1, (bl_lvl * max_dst) / max_src) : 0;
+
+			rc = backlight_device_set_brightness(ext_bd, scaled);
+			put_device(&ext_bd->dev);
+		}
 		break;
+	}
 	case DSI_BACKLIGHT_PWM:
 		rc = dsi_panel_update_pwm_backlight(panel, bl_lvl);
 		break;
