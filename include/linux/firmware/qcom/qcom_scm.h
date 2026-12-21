@@ -156,6 +156,14 @@ int qcom_scm_prepare_ice_key(const u8 *lt_key, size_t lt_key_size,
 int qcom_scm_import_ice_key(const u8 *raw_key, size_t raw_key_size,
 			    u8 *lt_key, size_t lt_key_size);
 
+/* Vendor (msm-5.10) ICE interfaces used by the UFS driver on SM8450+. */
+int qcom_scm_config_set_ice_key(u32 index, phys_addr_t paddr, size_t size,
+				u32 cipher, unsigned int data_unit,
+				unsigned int ce);
+int qcom_scm_clear_ice_key(u32 index, unsigned int ce);
+int qcom_scm_derive_raw_secret(phys_addr_t paddr_key, size_t size_key,
+			       phys_addr_t paddr_secret, size_t size_secret);
+
 bool qcom_scm_hdcp_available(void);
 int qcom_scm_hdcp_req(struct qcom_scm_hdcp_req *req, u32 req_cnt, u32 *resp);
 

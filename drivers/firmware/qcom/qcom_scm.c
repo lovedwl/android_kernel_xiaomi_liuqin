@@ -37,6 +37,8 @@
 
 #include "qcom_scm.h"
 #include "qcom_tzmem.h"
+#include "qtee_shmbridge_internal.h"
+#include <linux/qtee_shmbridge.h>
 
 static u32 download_mode;
 
@@ -1563,6 +1565,88 @@ EXPORT_SYMBOL_GPL(qcom_scm_import_ice_key);
 
 
 /**
+ * qcom_scm_config_set_ice_key() - Set an inline encryption key (vendor V2)
+ * @index: the keyslot into which to set the key
+ * @paddr: physical address of the key buffer (may be a hardware-wrapped key)
+ * @size: size of the key in bytes
+ * @cipher: the encryption algorithm the key is for
+ * @data_unit: data unit size in 512-byte units (e.g. 8 = 4096 bytes)
+ * @ce: which crypto engine instance the keyslot belongs to
+ *
+ * Unlike qcom_scm_ice_set_key(), this variant takes a physical address (so it
+ * can be handed a buffer allocated from a SHM bridge) plus the crypto-engine
+ * id, and it accepts hardware-wrapped keys that the secure world unwraps with
+ * its HWKM.  Ported from msm-5.10.
+ */
+int qcom_scm_config_set_ice_key(u32 index, phys_addr_t paddr, size_t size,
+				u32 cipher, unsigned int data_unit,
+				unsigned int ce)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_ES,
+		.cmd = QCOM_SCM_ES_CONFIG_SET_ICE_KEY_V2,
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.args[0] = index,
+		.args[1] = paddr,
+		.args[2] = size,
+		.args[3] = cipher,
+		.args[4] = data_unit,
+		.args[5] = ce,
+		.arginfo = QCOM_SCM_ARGS(6, QCOM_SCM_VAL, QCOM_SCM_RW,
+					 QCOM_SCM_VAL, QCOM_SCM_VAL,
+					 QCOM_SCM_VAL, QCOM_SCM_VAL),
+	};
+	return qcom_scm_call(__scm->dev, &desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_config_set_ice_key);
+
+/**
+ * qcom_scm_clear_ice_key() - Invalidate one ICE keyslot on a given CE
+ * @index: the keyslot to invalidate
+ * @ce: which crypto engine instance the keyslot belongs to
+ */
+int qcom_scm_clear_ice_key(u32 index, unsigned int ce)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_ES,
+		.cmd = QCOM_SCM_ES_CLEAR_ICE_KEY,
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.args[0] = index,
+		.args[1] = ce,
+		.arginfo = QCOM_SCM_ARGS(2),
+	};
+
+	return qcom_scm_call(__scm->dev, &desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_clear_ice_key);
+
+/**
+ * qcom_scm_derive_raw_secret() - Derive the sw secret of a wrapped key
+ * @paddr_key: physical address of the (wrapped) key
+ * @size_key: size of the (wrapped) key in bytes
+ * @paddr_secret: physical address of the output secret buffer
+ * @size_secret: size of the secret buffer in bytes (must be 32)
+ */
+int qcom_scm_derive_raw_secret(phys_addr_t paddr_key, size_t size_key,
+			       phys_addr_t paddr_secret, size_t size_secret)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_ES,
+		.cmd = QCOM_SCM_ES_DERIVE_RAW_SECRET,
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.args[0] = paddr_key,
+		.args[1] = size_key,
+		.args[2] = paddr_secret,
+		.args[3] = size_secret,
+		.arginfo = QCOM_SCM_ARGS(4, QCOM_SCM_RW, QCOM_SCM_VAL,
+					 QCOM_SCM_RW, QCOM_SCM_VAL),
+	};
+
+	return qcom_scm_call(__scm->dev, &desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_derive_raw_secret);
+
+/**
  * qcom_scm_hdcp_available() - Check if secure environment supports HDCP.
  *
  * Return true if HDCP is supported, false if not.
@@ -2481,6 +2565,21 @@ static int qcom_scm_probe(struct platform_device *pdev)
 	 */
 	ret = qcom_scm_qseecom_init(scm);
 	WARN(ret < 0, "failed to initialize qseecom: %d\n", ret);
+
+	/*
+	 * M3.x: register the TEE shared-memory bridge only now, when __scm is
+	 * live and the SCM driver has actually bound.  Registering it from
+	 * qcom_scm_init() (subsys_initcall) is too early: qcom_scm_probe()
+	 * defers behind its interconnect/clock providers on this platform, so
+	 * __scm is still NULL there and qcom_scm_enable_shm_bridge() would
+	 * dereference it (NULL oops -> panic).
+	 */
+	ret = qtee_shmbridge_driver_init();
+	if (ret)
+		dev_warn(scm->dev, "qtee_shmbridge driver init failed: %d\n", ret);
+
+	dev_info(scm->dev, "qcom_scm probe done (shmbridge %s)\n",
+		 qtee_shmbridge_is_enabled() ? "enabled" : "disabled");
 
 	return 0;
 
