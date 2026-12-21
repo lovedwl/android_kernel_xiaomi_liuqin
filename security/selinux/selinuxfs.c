@@ -129,6 +129,9 @@ static ssize_t sel_read_enforce(struct file *filp, char __user *buf,
 }
 
 #ifdef CONFIG_SECURITY_SELINUX_DEVELOP
+static bool selinux_force_permissive;
+core_param(selinux_force_permissive, selinux_force_permissive, bool, 0444);
+
 static ssize_t sel_write_enforce(struct file *file, const char __user *buf,
 				 size_t count, loff_t *ppos)
 
@@ -154,6 +157,10 @@ static ssize_t sel_write_enforce(struct file *file, const char __user *buf,
 		goto out;
 
 	new_value = !!scan_value;
+	if (new_value && selinux_force_permissive) {
+		pr_warn("SELinux: selinux_force_permissive=1 ignoring setenforce(1)\n");
+		new_value = false;
+	}
 
 	old_value = enforcing_enabled();
 	if (new_value != old_value) {
