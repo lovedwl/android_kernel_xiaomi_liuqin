@@ -982,13 +982,27 @@ static struct platform_driver audio_pkt_core_platform_driver = {
 };
 
 
+static struct platform_device *audio_pkt_fallback_pdev;
+
 static int __init audio_pkt_init(void)
 {
-	return platform_driver_register(&audio_pkt_core_platform_driver);
+	int ret = platform_driver_register(&audio_pkt_core_platform_driver);
+
+	if (ret)
+		return ret;
+
+	audio_pkt_fallback_pdev =
+		platform_device_register_simple(MODULE_NAME, -1, NULL, 0);
+
+	return 0;
 }
 
 static void __exit audio_pkt_exit(void)
 {
+	if (!IS_ERR_OR_NULL(audio_pkt_fallback_pdev)) {
+		platform_device_unregister(audio_pkt_fallback_pdev);
+		audio_pkt_fallback_pdev = NULL;
+	}
 	platform_driver_unregister(&audio_pkt_core_platform_driver);
 }
 module_init(audio_pkt_init);

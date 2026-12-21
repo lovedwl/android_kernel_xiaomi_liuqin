@@ -1,4 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0
+config ASHMEM_C
+	bool "Enable the C Anonymous Shared Memory Subsystem (/dev/ashmem)"
+	depends on SHMEM
+	help
+	  Classic C ashmem driver for legacy VNDK HALs (libfmq) that require
+	  /dev/ashmem without requiring Rust.
+
 config ASHMEM
 	bool "Enable the Anonymous Shared Memory Subsystem"
 	depends on SHMEM && RUST
