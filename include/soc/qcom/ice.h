@@ -35,5 +35,7 @@ int qcom_ice_program_key(struct qcom_ice *ice,
 int qcom_ice_evict_key(struct qcom_ice *ice, int slot);
 struct qcom_ice *of_qcom_ice_get(struct device *dev);
 struct qcom_ice *devm_of_qcom_ice_get(struct device *dev);
+void __iomem *qcom_ice_get_base_mmio(struct qcom_ice *ice);
+void __iomem *qcom_ice_get_hwkm_mmio(struct qcom_ice *ice);
 
 #endif /* __QCOM_ICE_H__ */

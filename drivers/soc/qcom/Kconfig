@@ -660,3 +660,17 @@ config QCOM_LLCC_PERFMON
 	  performance events.
 
 source "drivers/soc/qcom/dcvs/Kconfig"
+source "drivers/soc/qcom/tmecom/Kconfig"
+
+config QTI_HW_KEY_MANAGER
+	tristate "QTI Hardware Key Manager (HWKM) support"
+	depends on ARCH_QCOM && MSM_TMECOM_QMP
+	help
+	  Qualcomm Hardware Key Manager (HWKM) support for ICE inline storage
+	  encryption with hardware-wrapped keys (wrappedkey_v0) on SM8450/SM8475.
+
+config QTI_CRYPTO_COMMON
+	tristate "QTI common inline crypto library (HWKM)"
+	depends on ARCH_QCOM && BLK_INLINE_ENCRYPTION && QTI_HW_KEY_MANAGER
+	help
+	  Qualcomm common inline storage encryption library backed by HWKM/TZ.

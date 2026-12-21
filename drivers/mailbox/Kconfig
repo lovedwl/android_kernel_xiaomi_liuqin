@@ -295,4 +295,11 @@ config QCOM_IPCC
 	  acts as an interrupt controller for receiving interrupts from clients.
 	  Say Y here if you want to build this driver.
 
+config MSM_QMP
+	tristate "Qualcomm Technologies, Inc. QMP Mailbox driver"
+	depends on MAILBOX && QCOM_SMEM
+	help
+	  Qualcomm Technologies, Inc. QMP (Qualcomm Messaging Protocol) mailbox
+	  driver over SMEM/MSGRAM and IPCC, used by TMECom/HWKM on SM8450/SM8475.
+
 endif

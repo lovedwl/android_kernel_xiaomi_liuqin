@@ -46,11 +46,24 @@
 struct qcom_ice {
 	struct device *dev;
 	void __iomem *base;
+	void __iomem *hwkm_base;
 	struct device_link *link;
 
 	struct clk *core_clk;
 	struct clk *iface_clk;
 };
+
+void __iomem *qcom_ice_get_base_mmio(struct qcom_ice *ice)
+{
+	return ice ? ice->base : NULL;
+}
+EXPORT_SYMBOL_GPL(qcom_ice_get_base_mmio);
+
+void __iomem *qcom_ice_get_hwkm_mmio(struct qcom_ice *ice)
+{
+	return ice ? ice->hwkm_base : NULL;
+}
+EXPORT_SYMBOL_GPL(qcom_ice_get_hwkm_mmio);
 
 static DEFINE_XARRAY(ice_handles);
 static DEFINE_MUTEX(ice_mutex);
@@ -413,6 +426,16 @@ static int qcom_ice_probe(struct platform_device *pdev)
 		/* Store the error pointer for devm_of_qcom_ice_get() */
 		xa_store(&ice_handles, phandle, engine, GFP_KERNEL);
 		return PTR_ERR(engine);
+	}
+
+	if (platform_get_resource(pdev, IORESOURCE_MEM, 1)) {
+		void __iomem *hwkm = devm_platform_ioremap_resource(pdev, 1);
+
+		if (IS_ERR(hwkm))
+			dev_warn(&pdev->dev, "HWKM registers map failed: %ld\n",
+				 PTR_ERR(hwkm));
+		else
+			engine->hwkm_base = hwkm;
 	}
 
 	xa_store(&ice_handles, phandle, engine, GFP_KERNEL);

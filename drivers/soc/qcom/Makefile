@@ -84,3 +84,6 @@ obj-$(CONFIG_MSM_PERFORMANCE)	+= msm_performance.o
 obj-$(CONFIG_QTI_SYS_PM_VX)	+= sys_pm_vx.o
 obj-$(CONFIG_QCOM_LLCC_PERFMON) += llcc_perfmon.o
 obj-$(CONFIG_QCOM_DCVS) += dcvs/
+obj-$(CONFIG_MSM_TMECOM_QMP) += tmecom/
+obj-$(CONFIG_QTI_HW_KEY_MANAGER) += hwkm.o crypto-qti-hwkm.o
+obj-$(CONFIG_QTI_CRYPTO_COMMON) += crypto-qti-common.o
