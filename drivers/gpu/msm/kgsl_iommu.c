@@ -8,8 +8,10 @@
 #include <linux/compat.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
+#include <linux/of_address.h>
 #include <linux/of_device.h>
 #include <linux/of_platform.h>
+#include <linux/pm_runtime.h>
 #include <linux/scatterlist.h>
 #include <linux/qcom-iommu-util.h>
 #include <linux/qcom-io-pgtable.h>
@@ -87,11 +89,7 @@ static bool _iommu_domain_check_bool(struct iommu_domain *domain, int attr)
 
 static int _iommu_domain_context_bank(struct iommu_domain *domain)
 {
-	int val, ret;
-
-	ret = iommu_domain_get_attr(domain, DOMAIN_ATTR_CONTEXT_BANK, &val);
-
-	return ret ? ret : val;
+	return qcom_iommu_get_context_bank_nr(domain);
 }
 
 static struct kgsl_iommu_pt *to_iommu_pt(struct kgsl_pagetable *pagetable)
@@ -1250,6 +1248,8 @@ static void kgsl_iommu_set_ttbr0(struct kgsl_iommu_context *context,
 		return;
 
 	adreno_smmu = dev_get_drvdata(&context->pdev->dev);
+	if (!adreno_smmu || !adreno_smmu->set_ttbr0_cfg)
+		return;
 
 	/* Enable CX and clocks before we call into SMMU to setup registers */
 	kgsl_iommu_enable_clk(mmu);
@@ -1695,6 +1695,14 @@ static int kgsl_iommu_start(struct kgsl_mmu *mmu)
 
 	kgsl_iommu_configure_gpu_sctlr(mmu, mmu->pfpolicy, &iommu->user_context);
 
+	/*
+	 * Re-program the SMMU aperture on every GPU start (while CX is on),
+	 * matching mainline adreno_hw_init() so CP_SMMU_TABLE_UPDATE can
+	 * switch per-process TTBR0 pagetables after CX power collapse.
+	 */
+	if (test_bit(KGSL_MMU_IOPGTABLE, &mmu->features))
+		set_smmu_aperture(KGSL_MMU_DEVICE(mmu), &iommu->user_context);
+
 	_iommu_context_set_prr(mmu, &iommu->user_context);
 	if (mmu->secured)
 		_iommu_context_set_prr(mmu, &iommu->secure_context);
@@ -1702,6 +1710,8 @@ static int kgsl_iommu_start(struct kgsl_mmu *mmu)
 	if (iommu->lpac_context.domain) {
 		_iommu_context_set_prr(mmu, &iommu->lpac_context);
 		kgsl_iommu_configure_gpu_sctlr(mmu, mmu->pfpolicy, &iommu->lpac_context);
+		if (test_bit(KGSL_MMU_IOPGTABLE, &mmu->features))
+			set_smmu_lpac_aperture(KGSL_MMU_DEVICE(mmu), &iommu->lpac_context);
 	}
 
 	kgsl_iommu_disable_clk(mmu);
@@ -2489,9 +2499,15 @@ static void kgsl_iommu_check_config(struct kgsl_mmu *mmu,
 	phandle = of_parse_phandle(node, "iommus", 0);
 
 	if (phandle) {
-		if (of_device_is_compatible(phandle, "qcom,qsmmu-v500"))
+		if (of_device_is_compatible(phandle, "qcom,qsmmu-v500") ||
+		    of_device_is_compatible(phandle, "qcom,smmu-500"))
 			mmu->subtype = KGSL_IOMMU_SMMU_V500;
-		if (of_device_is_compatible(phandle, "qcom,adreno-smmu"))
+		/*
+		 * Route A bringup: use shared CB0 defaultpagetable via mainline
+		 * arm-smmu iommu_map_sg() until Gen7 CP_SMMU_TABLE_UPDATE
+		 * per-process TTBR0 switching is resolved.
+		 */
+		if (0 && of_device_is_compatible(phandle, "qcom,adreno-smmu"))
 			set_bit(KGSL_MMU_IOPGTABLE, &mmu->features);
 
 		of_node_put(phandle);
@@ -2502,7 +2518,6 @@ static void kgsl_iommu_check_config(struct kgsl_mmu *mmu,
 
 int kgsl_iommu_bind(struct kgsl_device *device, struct platform_device *pdev)
 {
-	u32 val[2];
 	int ret, i;
 	struct kgsl_iommu *iommu = KGSL_IOMMU(device);
 	struct kgsl_mmu *mmu = &device->mmu;
@@ -2518,15 +2533,19 @@ int kgsl_iommu_bind(struct kgsl_device *device, struct platform_device *pdev)
 		}
 	}
 
-	ret = of_property_read_u32_array(node, "reg", val, 2);
-	if (ret) {
-		dev_err(&device->pdev->dev,
-			"%pOF: Unable to read KGSL IOMMU register range\n",
-			node);
-		goto err;
-	}
+	{
+		struct resource res;
 
-	iommu->regbase = devm_ioremap(&device->pdev->dev, val[0], val[1]);
+		ret = of_address_to_resource(node, 0, &res);
+		if (ret) {
+			dev_err(&device->pdev->dev,
+				"%pOF: Unable to read KGSL IOMMU register range\n",
+				node);
+			goto err;
+		}
+		iommu->regbase = devm_ioremap(&device->pdev->dev,
+					      res.start, resource_size(&res));
+	}
 	if (!iommu->regbase) {
 		dev_err(&device->pdev->dev, "Couldn't map IOMMU registers\n");
 		ret = -ENOMEM;
@@ -2567,10 +2586,20 @@ int kgsl_iommu_bind(struct kgsl_device *device, struct platform_device *pdev)
 
 	/* Probe the default pagetable */
 	ret = iommu_probe_user_context(device, node);
-	if (ret) {
-		of_platform_depopulate(&pdev->dev);
+	if (ret)
 		goto err;
-	}
+
+	/*
+	 * Keep the underlying mainline arm-smmu (3da0000.iommu) runtime-active
+	 * while KGSL is bound so arm_smmu_runtime_resume() ->
+	 * arm_smmu_device_reset() never overwrites CB0 TTBR0 back to the
+	 * default pagetable underneath a running GPU CP_SMMU_TABLE_UPDATE.
+	 */
+	if (iommu->user_context.pdev &&
+	    iommu->user_context.pdev->dev.iommu &&
+	    iommu->user_context.pdev->dev.iommu->iommu_dev &&
+	    iommu->user_context.pdev->dev.iommu->iommu_dev->dev)
+		pm_runtime_get_sync(iommu->user_context.pdev->dev.iommu->iommu_dev->dev);
 
 	/* Probe the secure pagetable (this is optional) */
 	iommu_probe_secure_context(device, node);

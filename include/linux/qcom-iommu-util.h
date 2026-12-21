@@ -18,6 +18,9 @@
 static inline int iommu_domain_set_attr(struct iommu_domain *domain,
 					unsigned int attr, void *data)
 {
+	/* Mainline arm-smmu does not implement TZ-managed secure VMID banks. */
+	if (attr == (DOMAIN_ATTR_MAX + 16 + 4))
+		return -EOPNOTSUPP;
 	return 0;	/* vendor attr hints are no-ops with the mainline SMMU */
 }
 static inline int iommu_domain_get_attr(struct iommu_domain *domain,
@@ -138,6 +141,7 @@ extern int qcom_iommu_get_fault_ids(struct iommu_domain *domain,
 extern int qcom_iommu_get_msi_size(struct device *dev, u32 *msi_size);
 
 int qcom_iommu_get_asid_nr(struct iommu_domain *domain);
+int qcom_iommu_get_context_bank_nr(struct iommu_domain *domain);
 
 #ifdef CONFIG_IOMMU_IO_PGTABLE_LPAE
 int __init qcom_arm_lpae_do_selftests(void);

@@ -5,6 +5,7 @@
  */
 
 #include <linux/io.h>
+#include <linux/firmware/qcom/qcom_scm.h>
 #include <linux/of.h>
 #include <linux/of_fdt.h>
 #include <linux/of_device.h>
@@ -801,6 +802,24 @@ int gen7_rb_start(struct adreno_device *adreno_dev)
 				return ret;
 			}
 		}
+	}
+
+	/*
+	 * Re-program the GPU SMMU aperture after ZAP shader auth/unsecure
+	 * transition while both CX and GX are powered and clocked (matching
+	 * mainline adreno_hw_init), so CP_SMMU_TABLE_UPDATE can switch CB0 TTBR0.
+	 */
+	if (test_bit(KGSL_MMU_SMMU_APERTURE, &device->mmu.features) &&
+	    test_bit(KGSL_MMU_IOPGTABLE, &device->mmu.features)) {
+		struct kgsl_iommu *iommu = KGSL_IOMMU(device);
+
+		if (iommu->user_context.cb_num >= 0) {
+			int ap_ret = qcom_scm_kgsl_set_smmu_aperture(iommu->user_context.cb_num);
+			dev_info_once(device->dev, "gen7 post-zap set_smmu_aperture(cb=%d) rc=%d\n",
+				      iommu->user_context.cb_num, ap_ret);
+		}
+		if (iommu->lpac_context.domain && iommu->lpac_context.cb_num >= 0)
+			qcom_scm_kgsl_set_smmu_lpac_aperture(iommu->lpac_context.cb_num);
 	}
 
 	return gen7_post_start(adreno_dev);

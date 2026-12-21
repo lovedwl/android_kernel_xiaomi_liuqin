@@ -366,8 +366,9 @@ static int qcom_adreno_smmu_init_context(struct arm_smmu_domain *smmu_domain,
 	if (client_match)
 		qcom_smmu_set_actlr_dev(dev, smmu, cbndx, client_match);
 
-	/* Only enable split pagetables for the GPU device (SID 0) */
-	if (!qcom_adreno_smmu_is_gpu_device(dev))
+	/* Enable split pagetables for GPU (SID 0) and KGSL LPAC (gfx3d_lpac) */
+	if (!qcom_adreno_smmu_is_gpu_device(dev) &&
+	    !(dev->of_node && of_node_name_eq(dev->of_node, "gfx3d_lpac")))
 		return 0;
 
 	/*
@@ -377,7 +378,8 @@ static int qcom_adreno_smmu_init_context(struct arm_smmu_domain *smmu_domain,
 	 */
 	if (qcom_adreno_can_do_ttbr1(smmu_domain->smmu) &&
 	    (smmu_domain->stage == ARM_SMMU_DOMAIN_S1) &&
-	    (smmu_domain->cfg.fmt == ARM_SMMU_CTX_FMT_AARCH64))
+	    (smmu_domain->cfg.fmt == ARM_SMMU_CTX_FMT_AARCH64) &&
+	    !(dev->of_node && of_device_is_compatible(dev->of_node, "qcom,smmu-kgsl-cb")))
 		pgtbl_cfg->quirks |= IO_PGTABLE_QUIRK_ARM_TTBR1;
 
 	/*
@@ -385,19 +387,22 @@ static int qcom_adreno_smmu_init_context(struct arm_smmu_domain *smmu_domain,
 	 */
 
 	priv = dev_get_drvdata(dev);
-	priv->cookie = smmu_domain;
-	priv->get_ttbr1_cfg = qcom_adreno_smmu_get_ttbr1_cfg;
-	priv->set_ttbr0_cfg = qcom_adreno_smmu_set_ttbr0_cfg;
-	priv->get_fault_info = qcom_adreno_smmu_get_fault_info;
-	priv->set_stall = qcom_adreno_smmu_set_stall;
-	priv->set_prr_bit = NULL;
-	priv->set_prr_addr = NULL;
+	if (priv) {
+		priv->cookie = smmu_domain;
+		priv->get_ttbr1_cfg = qcom_adreno_smmu_get_ttbr1_cfg;
+		priv->set_ttbr0_cfg = qcom_adreno_smmu_set_ttbr0_cfg;
+		priv->get_fault_info = qcom_adreno_smmu_get_fault_info;
+		priv->set_stall = qcom_adreno_smmu_set_stall;
+		priv->resume_translation = qcom_adreno_smmu_resume_translation;
+		priv->set_prr_bit = NULL;
+		priv->set_prr_addr = NULL;
 
-	if (of_device_is_compatible(np, "qcom,smmu-500") &&
-	    !of_device_is_compatible(np, "qcom,sm8250-smmu-500") &&
-	    of_device_is_compatible(np, "qcom,adreno-smmu")) {
-		priv->set_prr_bit = qcom_adreno_smmu_set_prr_bit;
-		priv->set_prr_addr = qcom_adreno_smmu_set_prr_addr;
+		if (of_device_is_compatible(np, "qcom,smmu-500") &&
+		    !of_device_is_compatible(np, "qcom,sm8250-smmu-500") &&
+		    of_device_is_compatible(np, "qcom,adreno-smmu")) {
+			priv->set_prr_bit = qcom_adreno_smmu_set_prr_bit;
+			priv->set_prr_addr = qcom_adreno_smmu_set_prr_addr;
+		}
 	}
 
 	return 0;
@@ -407,6 +412,8 @@ static const struct of_device_id qcom_smmu_client_of_match[] __maybe_unused = {
 	{ .compatible = "qcom,adreno" },
 	{ .compatible = "qcom,adreno-gmu" },
 	{ .compatible = "qcom,glymur-mdss" },
+	{ .compatible = "qcom,gen7-gmu" },
+	{ .compatible = "qcom,smmu-kgsl-cb" },
 	{ .compatible = "qcom,mdp4" },
 	{ .compatible = "qcom,mdss" },
 	{ .compatible = "qcom,qcm2290-mdss" },
@@ -585,8 +592,17 @@ static int qcom_smmu_def_domain_type(struct device *dev)
 {
 	const struct of_device_id *match =
 		of_match_device(qcom_smmu_client_of_match, dev);
+	const char *str;
 
-	return match ? IOMMU_DOMAIN_IDENTITY : 0;
+	if (match)
+		return IOMMU_DOMAIN_IDENTITY;
+
+	if (dev->of_node &&
+	    !of_property_read_string(dev->of_node, "qcom,iommu-dma", &str) &&
+	    !strcmp(str, "disabled"))
+		return IOMMU_DOMAIN_IDENTITY;
+
+	return 0;
 }
 
 static int qcom_sdm845_smmu500_reset(struct arm_smmu_device *smmu)
