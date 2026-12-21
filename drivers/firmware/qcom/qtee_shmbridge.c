@@ -505,7 +505,7 @@ static struct platform_driver qtee_shmbridge_driver = {
 	},
 };
 
-int __init qtee_shmbridge_driver_init(void)
+int qtee_shmbridge_driver_init(void)
 {
 	return platform_driver_register(&qtee_shmbridge_driver);
 }

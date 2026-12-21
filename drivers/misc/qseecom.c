@@ -49,6 +49,7 @@
 #include <linux/interconnect.h>
 #include <linux/of_reserved_mem.h>
 #include <linux/qtee_shmbridge.h>
+#include <linux/firmware/qcom/qcom_scm.h>
 #include <linux/mem-buf.h>
 #include "compat_qseecom.h"
 
@@ -9648,6 +9649,15 @@ static void qseecom_deregister_shmbridge(void)
 static int qseecom_probe(struct platform_device *pdev)
 {
 	int rc;
+
+	/*
+	 * M3.x: the QSEECom interface only exists once the SCM driver has
+	 * probed (__scm set) and the TEE shared-memory bridge has been
+	 * brought up; both happen in qcom_scm_probe(), which defers behind
+	 * its interconnect/clock providers on this platform.
+	 */
+	if (!qcom_scm_is_available())
+		return -EPROBE_DEFER;
 
 	rc = qseecom_register_shmbridge(pdev);
 	if (rc)
