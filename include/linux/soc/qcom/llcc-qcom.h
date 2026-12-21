@@ -20,6 +20,7 @@
 #define LLCC_CMPT        10
 #define LLCC_GPUHTW      11
 #define LLCC_GPU         12
+#define LLCC_GPUMV       59
 #define LLCC_MMUHWT      13
 #define LLCC_CMPTDMA     15
 #define LLCC_DISP        16
