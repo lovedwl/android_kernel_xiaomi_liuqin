@@ -37,6 +37,13 @@ config REGULATOR_FIXED_VOLTAGE
 	  useful for systems which use a combination of software
 	  managed regulators and simple non-configurable regulators.
 
+config REGULATOR_GENPD
+	tristate "Generic genpd-backed regulator bridge"
+	depends on PM_GENERIC_DOMAINS && OF
+	help
+	  Exposes a Linux genpd power domain (such as a Qualcomm GDSC) as a
+	  standard regulator supply for drivers expecting regulator APIs.
+
 config REGULATOR_VIRTUAL_CONSUMER
 	tristate "Virtual regulator consumer support"
 	help
