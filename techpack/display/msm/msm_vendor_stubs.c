@@ -32,5 +32,11 @@ int __weak mmrm_client_set_value(struct mmrm_client *client,
 int __weak qcom_iommu_sid_switch(struct device *dev,
 				 enum sid_switch_direction dir)
 {
-	return -EOPNOTSUPP;
+	return 0;
+}
+
+int __weak spmi_pmic_arb_map_address(struct device *dev, u32 addr,
+				     struct resource *res)
+{
+	return -ENODEV;
 }
