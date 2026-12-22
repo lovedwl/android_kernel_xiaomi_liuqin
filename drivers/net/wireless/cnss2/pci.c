@@ -171,7 +171,17 @@ static const struct mhi_channel_config cnss_mhi_channels[] = {
 		.lpm_notify = false,
 		.offload_channel = false,
 		.doorbell_mode_switch = false,
-		.auto_queue = true,
+		/*
+		 * liuqin: the QRTR client on 6.12 is mainline net/qrtr/mhi.c,
+		 * which allocates and re-queues its own DL buffers (and
+		 * devm_kfree()s them on -ENOTCONN).  With auto_queue=true the
+		 * MHI core also pre-allocates and re-queues buffers, so the
+		 * same 32 KiB chunk gets queued twice and the core's
+		 * parse_xfer_event() ends up kfree()ing a buffer that is still
+		 * in the ring ("Error recycling buffer for chan:21") ->
+		 * use-after-free/double-free, BUG: Bad page state.
+		 */
+		.auto_queue = false,
 	},
 };
 
