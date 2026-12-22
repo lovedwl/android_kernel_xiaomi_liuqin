@@ -410,85 +410,6 @@
 		regulator-always-on;
 		regulator-boot-on;
 	};
-
-	/*
-	 * Power sequencer for the QCA6490 combo chip. It owns the enable
-	 * lines and the shared rails for both radios, so it has to exist
-	 * before either the Bluetooth UART child below or a future WLAN
-	 * endpoint on PCIe RC0 can be powered.
-	 *
-	 * GPIOs and supplies follow the stock device tree supplied by the
-	 * bootloader to the vendor kernel.
-	 * The vendor splits the same hardware across two nodes -- bt_qca6490
-	 * at :1310 and qcom,cnss-qca6490 at :12525 -- which agree on every
-	 * line: wlan-en gpio80 (0x50), bt-en gpio81 (0x51), sw-ctrl gpio82
-	 * (0x52) and xo-clk gpio204 (0xcc), all against phandle 0x3c, which
-	 * is pinctrl@f000000, i.e. TLMM (:1367).
-	 */
-	wcn6855-pmu {
-		compatible = "qcom,wcn6855-pmu";
-
-		pinctrl-0 = <&bt_en_state>, <&wlan_en_state>, <&xo_clk_state>;
-		pinctrl-names = "default";
-
-		wlan-enable-gpios = <&tlmm 80 GPIO_ACTIVE_HIGH>;
-		bt-enable-gpios = <&tlmm 81 GPIO_ACTIVE_HIGH>;
-		swctrl-gpios = <&tlmm 82 GPIO_ACTIVE_HIGH>;
-		xo-clk-gpios = <&tlmm 204 GPIO_ACTIVE_HIGH>;
-
-		vddio-supply = <&pm8350_s10>;
-		vddaon-supply = <&pmr735a_s2>;
-		vddpmu-supply = <&pm8350_s11>;
-		vddpmumx-supply = <&pmr735a_s2>;
-		vddpmucx-supply = <&pm8350_s11>;
-		vddrfa0p95-supply = <&pm8350_s11>;
-		vddrfa1p3-supply = <&pm8350_s12>;
-		vddrfa1p9-supply = <&pm8350c_s1>;
-		vddpcie1p3-supply = <&pm8350_s12>;
-		vddpcie1p9-supply = <&pm8350c_s1>;
-
-		regulators {
-			vreg_pmu_rfa_cmn_0p8: ldo0 {
-				regulator-name = "vreg_pmu_rfa_cmn_0p8";
-			};
-
-			vreg_pmu_aon_0p8: ldo1 {
-				regulator-name = "vreg_pmu_aon_0p8";
-			};
-
-			vreg_pmu_wlcx_0p8: ldo2 {
-				regulator-name = "vreg_pmu_wlcx_0p8";
-			};
-
-			vreg_pmu_wlmx_0p8: ldo3 {
-				regulator-name = "vreg_pmu_wlmx_0p8";
-			};
-
-			vreg_pmu_btcmx_0p8: ldo4 {
-				regulator-name = "vreg_pmu_btcmx_0p8";
-			};
-
-			vreg_pmu_pcie_1p8: ldo5 {
-				regulator-name = "vreg_pmu_pcie_1p8";
-			};
-
-			vreg_pmu_pcie_0p9: ldo6 {
-				regulator-name = "vreg_pmu_pcie_0p9";
-			};
-
-			vreg_pmu_rfa_0p8: ldo7 {
-				regulator-name = "vreg_pmu_rfa_0p8";
-			};
-
-			vreg_pmu_rfa_1p2: ldo8 {
-				regulator-name = "vreg_pmu_rfa_1p2";
-			};
-
-			vreg_pmu_rfa_1p7: ldo9 {
-				regulator-name = "vreg_pmu_rfa_1p7";
-			};
-		};
-	};
 };
 
 &iris {
@@ -516,6 +437,48 @@
 	liuqin_restart_reason: restart-reason@146aa65c {
 		compatible = "qcom,msm-imem-restart_reason";
 		reg = <0x0 0x146aa65c 0x0 0x4>;
+	};
+
+	/*
+	 * QCA6490 combo (BT + WLAN) power control, the way the stock firmware
+	 * does it: the vendor btpower driver (compatible "qcom,qca6490",
+	 * drivers/bluetooth/btpower.c) exposes /dev/btpower, and the QTI
+	 * Bluetooth HAL (which owns the UART itself, /dev/ttyHS0) uses its
+	 * ioctls to sequence BT_EN / XO_CLK and the PMIC rails.
+	 *
+	 * GPIOs and rails follow the vendor bt_qca6490 node
+	 * (stock-runtime.dts:1309): wlan-en gpio80, bt-en gpio81, sw-ctrl
+	 * gpio82, xo-clk gpio204; io=pm8350_s10, aon/dig/rfacmn/rfa-0p8=
+	 * pm8350_s11, rfa1=pm8350c_s1, rfa2=pm8350_s12, asd=pmr735a_l7.
+	 * The -config cells are <min-uV max-uV load-uA retention-supp>.
+	 */
+	bt_qca6490: bt_qca6490 {
+		compatible = "qcom,qca6490";
+		pinctrl-0 = <&bt_en_state>, <&wlan_en_state>, <&xo_clk_state>;
+		pinctrl-names = "default";
+
+		qcom,wl-reset-gpio = <&tlmm 80 GPIO_ACTIVE_HIGH>;
+		qcom,bt-reset-gpio = <&tlmm 81 GPIO_ACTIVE_HIGH>;
+		qcom,bt-sw-ctrl-gpio = <&tlmm 82 GPIO_ACTIVE_HIGH>;
+		qcom,xo-clk-gpio = <&tlmm 204 GPIO_ACTIVE_HIGH>;
+
+		qcom,bt-vdd-io-supply = <&pm8350_s10>;
+		qcom,bt-vdd-aon-supply = <&pm8350_s11>;
+		qcom,bt-vdd-dig-supply = <&pm8350_s11>;
+		qcom,bt-vdd-rfacmn-supply = <&pm8350_s11>;
+		qcom,bt-vdd-rfa-0p8-supply = <&pm8350_s11>;
+		qcom,bt-vdd-rfa1-supply = <&pm8350c_s1>;
+		qcom,bt-vdd-rfa2-supply = <&pm8350_s12>;
+		qcom,bt-vdd-asd-supply = <&pmr735a_l7>;
+
+		qcom,bt-vdd-io-config = <1800000 1800000 0 1>;
+		qcom,bt-vdd-aon-config = <966000 1170000 0 1>;
+		qcom,bt-vdd-dig-config = <966000 1170000 0 1>;
+		qcom,bt-vdd-rfacmn-config = <966000 1170000 0 1>;
+		qcom,bt-vdd-rfa-0p8-config = <966000 1170000 0 1>;
+		qcom,bt-vdd-rfa1-config = <1900000 2040000 0 1>;
+		qcom,bt-vdd-rfa2-config = <1350000 2024000 0 1>;
+		qcom,bt-vdd-asd-config = <2800000 2800000 0 1>;
 	};
 
 	keyboard_vdd_regulator: regulator-keyboard-vdd {
@@ -774,6 +737,13 @@
 			regulator-min-microvolt = <500000>;
 			regulator-max-microvolt = <1040000>;
 			regulator-always-on;
+		};
+
+		/* BT_VDD_ASD on the QCA6490, 2.8 V on stock (stock-runtime.dts:6601). */
+		pmr735a_l7: ldo7 {
+			regulator-name = "pmr735a_l7";
+			regulator-min-microvolt = <2800000>;
+			regulator-max-microvolt = <2800000>;
 		};
 	};
 };
@@ -1455,12 +1425,13 @@
 };
 
 /*
- * QCA6490 WLAN on PCIe RC0. The wifi child exists before enumeration so
- * pci-pwrctrl-pwrseq can claim the WCN6855 PMU's "wlan" target, raise gpio80
- * and the shared rails, and only then release the host bridge to scan the bus.
- * PCI pwrctrl is selected by ATH11K_PCI, so that dependency chain is built in;
- * E20 still ends when PCI core sees 17cb:1103 because WLAN runtime firmware is
- * deliberately absent and the driver must stop before firmware acceptance.
+ * QCA6490 WLAN on PCIe RC0: the endpoint advertises itself as 17cb:1103.
+ * There is no mainline ath11k support for this hw2.0 part and no WLAN
+ * runtime firmware in the stock image, so the node simply documents the
+ * device; its power model is redone together with WLAN bringup (T6).  The
+ * mainline wcn6855-pmu power-sequencer node that used to feed it is gone:
+ * the stock Bluetooth HAL owns the shared CTL lines through the vendor
+ * btpower driver (see bt_qca6490 below), so power is sequenced from there.
  */
 &pcie0 {
 	status = "okay";
@@ -1470,16 +1441,6 @@
 	wifi@0 {
 		compatible = "pci17cb,1103";
 		reg = <0x10000 0x0 0x0 0x0 0x0>;
-
-		vddrfacmn-supply = <&vreg_pmu_rfa_cmn_0p8>;
-		vddaon-supply = <&vreg_pmu_aon_0p8>;
-		vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
-		vddwlmx-supply = <&vreg_pmu_wlmx_0p8>;
-		vddpcie1p8-supply = <&vreg_pmu_pcie_1p8>;
-		vddpcie0p9-supply = <&vreg_pmu_pcie_0p9>;
-		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
-		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
-		vddrfa1p8-supply = <&vreg_pmu_rfa_1p7>;
 	};
 };
 
@@ -2029,7 +1990,7 @@
 };
 
 /*
- * Bluetooth. The QCA6490's HCI transport is a 4-wire UART on QUPv3
+ * Bluetooth UART. The QCA6490's HCI transport is a 4-wire UART on QUPv3
  * wrapper 2's sixth serial engine, which the vendor tree describes at
  * abl-final-fdt.dts:13795 as qcom,qup_uart@894000 -- the same 0x894000
  * that sm8450.dtsi calls uart20. Pins are inherited from that .dtsi's
@@ -2038,24 +1999,15 @@
  * wakeup interrupt on gpio79 independently confirms which end is rx.
  * Do not copy sm8450-hdk.dts's uart20_default override here: it labels
  * gpio78 rx and gpio79 tx, the other way round from both of those.
+ *
+ * No serdev child on purpose: the stock QTI Bluetooth HAL
+ * (android.hardware.bluetooth@1.0-impl-qti) owns the UART itself
+ * (vendor.qti.bluetooth@1.0-uart_transport), opens /dev/ttyHS0 and
+ * sequences the chip through /dev/btpower, so the port must stay a plain
+ * tty (alias hsuart0 = &uart20 above).
  */
 &uart20 {
 	status = "okay";
-
-	bluetooth {
-		compatible = "qcom,wcn6855-bt";
-
-		vddrfacmn-supply = <&vreg_pmu_rfa_cmn_0p8>;
-		vddaon-supply = <&vreg_pmu_aon_0p8>;
-		vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
-		vddwlmx-supply = <&vreg_pmu_wlmx_0p8>;
-		vddbtcmx-supply = <&vreg_pmu_btcmx_0p8>;
-		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
-		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
-		vddrfa1p8-supply = <&vreg_pmu_rfa_1p7>;
-
-		max-speed = <3200000>;
-	};
 };
 
 &ufs_mem_hc {
