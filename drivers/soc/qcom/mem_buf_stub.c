@@ -280,8 +280,10 @@ EXPORT_SYMBOL(mem_buf_reclaim);
 
 /*
  * The qcom system heap (built into qcom_dma_heaps) frees through the
- * deferred-free helper, which is a separate module in this tree
- * (CONFIG_DMABUF_HEAPS_DEFERRED_FREE=m).  Free synchronously instead.
+ * deferred-free helper.  Upstream ships that helper as a separate module
+ * (CONFIG_DMABUF_HEAPS_DEFERRED_FREE), but this file already provides the
+ * symbol for the built-in side, so that module is disabled to avoid two
+ * exporters of deferred_free(); free synchronously instead.
  */
 void deferred_free(struct deferred_freelist_item *item,
 		   void (*free_fn)(struct deferred_freelist_item *i,
