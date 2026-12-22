@@ -3997,8 +3997,23 @@ static int msm_pcie_get_resources(struct msm_pcie_dev_t *dev,
 		res = platform_get_resource_byname(pdev, IORESOURCE_IRQ,
 							   irq_info->name);
 		if (!res) {
-			PCIE_DBG(dev, "PCIe: RC%d: can't find IRQ # for %s.\n",
-				dev->rc_idx, irq_info->name);
+			/*
+			 * 6.12: of_device_alloc() no longer turns DT
+			 * "interrupts" into IORESOURCE_IRQ resources, so fall
+			 * back to the named fwnode lookup.
+			 */
+			int irq = platform_get_irq_byname_optional(pdev,
+								   irq_info->name);
+
+			if (irq > 0) {
+				irq_info->num = irq;
+				PCIE_DBG(dev, "IRQ # for %s is %d.\n",
+					 irq_info->name, irq_info->num);
+			} else {
+				PCIE_DBG(dev,
+					 "PCIe: RC%d: can't find IRQ # for %s.\n",
+					 dev->rc_idx, irq_info->name);
+			}
 		} else {
 			irq_info->num = res->start;
 			PCIE_DBG(dev, "IRQ # for %s is %d.\n", irq_info->name,

@@ -373,6 +373,15 @@
 			alignment = <0x0 0x400000>;
 			size = <0x0 0x2000000>;
 		};
+
+		/* WLAN firmware/message carveout (stock cnss_wlan_region). */
+		cnss_wlan_region: cnss-wlan-region {
+			compatible = "shared-dma-pool";
+			alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
+			reusable;
+			alignment = <0x0 0x400000>;
+			size = <0x0 0x2000000>;
+		};
 	};
 
 	vph_pwr: vph-pwr-regulator {
@@ -454,7 +463,11 @@
 	 */
 	bt_qca6490: bt_qca6490 {
 		compatible = "qcom,qca6490";
-		pinctrl-0 = <&bt_en_state>, <&wlan_en_state>, <&xo_clk_state>;
+		/*
+		 * gpio80 is claimed by the cnss pinctrl states (wlan_en_active/
+		 * sleep), like the stock DT where bt_qca6490 only owns gpio81.
+		 */
+		pinctrl-0 = <&bt_en_state>, <&xo_clk_state>;
 		pinctrl-names = "default";
 
 		qcom,wl-reset-gpio = <&tlmm 80 GPIO_ACTIVE_HIGH>;
@@ -1425,30 +1438,276 @@
 };
 
 /*
- * QCA6490 WLAN on PCIe RC0: the endpoint advertises itself as 17cb:1103.
- * There is no mainline ath11k support for this hw2.0 part and no WLAN
- * runtime firmware in the stock image, so the node simply documents the
- * device; its power model is redone together with WLAN bringup (T6).  The
- * mainline wcn6855-pmu power-sequencer node that used to feed it is gone:
- * the stock Bluetooth HAL owns the shared CTL lines through the vendor
- * btpower driver (see bt_qca6490 below), so power is sequenced from there.
+ * QCA6490 WLAN on PCIe RC0 (17cb:1103).
+ *
+ * Route A: the vendor cnss2 stack (cnss2 + qcacld-3.0) drives the link, so
+ * RC0 is described the way the stock firmware does it -- compatible
+ * "qcom,pci-msm", serviced by the vendor pci-msm-drv driver.  The property
+ * set is transcribed from the stock runtime FDT (stock-runtime.dts
+ * qcom,pcie@1c00000) with these mainline-side translations:
+ *
+ *  - interrupts: the stock node resolves <0 1 2 3 4> through an
+ *    interrupt-map to five GIC SPIs; list those SPIs directly (the driver
+ *    looks IRQs up by name, not by index).
+ *  - the clock table is the vendor one (names differ from mainline
+ *    pcie-qcom); every entry is the mainline gcc clock doing the same job.
+ *    pcie_0_ldo is gcc's CLKREF_EN and pcie_pipe_clk_ext_src is the phy's
+ *    pipe clock, which is why &pcie0_phy stays enabled.
+ *  - interconnects: one mainline ICC path, named "icc_path".
+ *  - gdsc-vdd is gcc's PCIE_0_GDSC power domain bridged by
+ *    pcie0_gdsc_reg (qcom,genpd-regulator); power-domains is removed so the
+ *    bridge is the only consumer and can gate it.
+ *  - vreg-cx / vreg-mx (the rpmh level regulators) are optional in the
+ *    driver and left out; CX/MX corners are voted through rpmhpd.
+ *  - qcom,boot-option = 1: the driver does not enumerate at probe; cnss2
+ *    calls msm_pcie_enumerate() when it powers the chip up.
+ *  - vreg-1p8 = pm8350c_l10, vreg-0p9 = pm8350_l5 as in the stock node.
  */
 &pcie0 {
+	compatible = "qcom,pci-msm";
 	status = "okay";
+	reg = <0x0 0x01c00000 0x0 0x3000>,
+	      <0x0 0x01c06000 0x0 0x2000>,
+	      <0x0 0x60000000 0x0 0xf1d>,
+	      <0x0 0x60000f20 0x0 0xa8>,
+	      <0x0 0x60001000 0x0 0x1000>,
+	      <0x0 0x60100000 0x0 0x100000>;
+	reg-names = "parf", "phy", "dm_core", "elbi", "iatu", "conf";
+	cell-index = <0>;
+	#address-cells = <3>;
+	#size-cells = <2>;
+	ranges = <0x01000000 0x0 0x60200000 0x0 0x60200000 0x0 0x100000>,
+		 <0x02000000 0x0 0x60300000 0x0 0x60300000 0x0 0x3d00000>;
+
+	interrupts = <GIC_SPI 140 IRQ_TYPE_LEVEL_HIGH>, /* int_global_int */
+		     <GIC_SPI 149 IRQ_TYPE_LEVEL_HIGH>, /* int_a */
+		     <GIC_SPI 150 IRQ_TYPE_LEVEL_HIGH>, /* int_b */
+		     <GIC_SPI 151 IRQ_TYPE_LEVEL_HIGH>, /* int_c */
+		     <GIC_SPI 152 IRQ_TYPE_LEVEL_HIGH>; /* int_d */
+	interrupt-names = "int_global_int", "int_a", "int_b", "int_c",
+			  "int_d";
+
+	clocks = <&gcc GCC_PCIE_0_PIPE_CLK>,
+		 <&rpmhcc RPMH_CXO_CLK>,
+		 <&gcc GCC_PCIE_0_AUX_CLK>,
+		 <&gcc GCC_PCIE_0_CFG_AHB_CLK>,
+		 <&gcc GCC_PCIE_0_MSTR_AXI_CLK>,
+		 <&gcc GCC_PCIE_0_SLV_AXI_CLK>,
+		 <&gcc GCC_PCIE_0_CLKREF_EN>,
+		 <&gcc GCC_PCIE_0_SLV_Q2A_AXI_CLK>,
+		 <&gcc GCC_PCIE_0_PHY_RCHNG_CLK>,
+		 <&gcc GCC_DDRSS_PCIE_SF_TBU_CLK>,
+		 <&gcc GCC_AGGRE_NOC_PCIE_0_AXI_CLK>,
+		 <&gcc GCC_AGGRE_NOC_PCIE_1_AXI_CLK>,
+		 <&gcc GCC_PCIE_0_PIPE_CLK_SRC>,
+		 <&pcie0_phy>;
+	clock-names = "pcie_0_pipe_clk",
+		      "pcie_0_ref_clk_src",
+		      "pcie_0_aux_clk",
+		      "pcie_0_cfg_ahb_clk",
+		      "pcie_0_mstr_axi_clk",
+		      "pcie_0_slv_axi_clk",
+		      "pcie_0_ldo",
+		      "pcie_0_slv_q2a_axi_clk",
+		      "pcie_phy_refgen_clk",
+		      "pcie_ddrss_sf_tbu_clk",
+		      "pcie_aggre_noc_0_axi_clk",
+		      "pcie_aggre_noc_1_axi_clk",
+		      "pcie_pipe_clk_mux",
+		      "pcie_pipe_clk_ext_src";
+	max-clock-frequency-hz = <0 0 0x124f800 0 0 0 0 0 0 0 0x5f5e100 0 0 0 0>;
+
+	/*
+	 * No "pcie_0_phy_reset": GCC_PCIE_0_PHY_BCR is held exclusively by
+	 * the (enabled, clock-only) qmp-pcie-phy node above, and asking for
+	 * it again triggers a WARN + -EBUSY in the reset core.  It is
+	 * optional in pci-msm (required=false), so it is simply left out;
+	 * the PHY block is reset through PARF registers instead.
+	 */
+	resets = <&gcc GCC_PCIE_0_BCR>;
+	reset-names = "pcie_0_core_reset";
+
+	interconnects = <&pcie_noc MASTER_PCIE_0 QCOM_ICC_TAG_ALWAYS
+			 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
+	interconnect-names = "icc_path";
+
+	iommu-map = <0x0 &apps_smmu 0x1c00 0x1>,
+		    <0x100 &apps_smmu 0x1c01 0x1>;
+	qcom,smmu-sid-base = <0x1c00>;
+
+	perst-gpio = <&tlmm 94 GPIO_ACTIVE_HIGH>;
+	wake-gpio = <&tlmm 96 GPIO_ACTIVE_HIGH>;
+
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&pcie0_perst_default>, <&pcie0_clkreq_default>,
+		    <&pcie0_wake_default>;
+	pinctrl-1 = <&pcie0_perst_default>, <&pcie0_clkreq_sleep>,
+		    <&pcie0_wake_default>;
+
+	gdsc-vdd-supply = <&pcie0_gdsc_reg>;
+	vreg-1p8-supply = <&pm8350c_l10>;
+	vreg-0p9-supply = <&pm8350_l5>;
+	qcom,vreg-1p8-voltage-level = <0x124f80 0x124f80 0x4650>;
+	qcom,vreg-0p9-voltage-level = <0xd6d80 0xd6d80 0x125c0>;
+	qcom,bw-scale = <0x40 0x40 0x124f800 0x40 0x40 0x124f800 0x100 0x100 0x5f5e100>;
+
+	qcom,boot-option = <0x1>;
+	qcom,aux-clk-freq = <0x14>;
+	qcom,drv-supported;
+	qcom,no-l0s-supported;
+	qcom,drv-l1ss-timeout-us = <0x1388>;
+	qcom,l1-2-th-scale = <0x2>;
+	qcom,l1-2-th-value = <0x96>;
+	qcom,slv-addr-space-size = <0x4000000>;
+	qcom,ep-latency = <0x0a>;
+	qcom,num-parf-testbus-sel = <0xb9>;
+	qcom,config-recovery;
+	qcom,pcie-phy-ver = <0x63>;
+	qcom,phy-status-offset = <0x214>;
+	qcom,phy-status-bit = <0x6>;
+	qcom,phy-power-down-offset = <0x240>;
+	qcom,phy-sequence = <0x240 0x03 0x00 0xc0 0x01 0x00 0xcc 0x31 0x00 0xd0 0x01 0x00 0x60 0xff 0x00 0x64 0x06 0x00 0x00 0x4c 0x00 0x04 0x06 0x00 0xe0 0x90 0x00 0xe4 0x82 0x00 0xf4 0x07 0x00 0x70 0x02 0x00 0x10 0x02 0x00 0x74 0x16 0x00 0x14 0x16 0x00 0x78 0x36 0x00 0x18 0x36 0x00 0x110 0x08 0x00 0xbc 0x0e 0x00 0x120 0x42 0x00 0x80 0x0a 0x00 0x84 0x1a 0x00 0x20 0x14 0x00 0x24 0x34 0x00 0x88 0x82 0x00 0x28 0x68 0x00 0x90 0xab 0x00 0x94 0xea 0x00 0x98 0x02 0x00 0x30 0xab 0x00 0x34 0xaa 0x00 0x38 0x02 0x00 0x140 0x14 0x00 0x164 0x34 0x00 0x3c 0x01 0x00 0x1c 0x04 0x00 0x174 0x16 0x00 0x1bc 0x0f 0x00 0x170 0xa0 0x00 0x11a4 0x38 0x00 0x10dc 0x11 0x00 0x1160 0xbf 0x00 0x1164 0xbf 0x00 0x1168 0xb7 0x00 0x116c 0xea 0x00 0x115c 0x3f 0x00 0x1174 0x5c 0x00 0x1178 0x9c 0x00 0x117c 0x1a 0x00 0x1180 0x89 0x00 0x1170 0xdc 0x00 0x1188 0x94 0x00 0x118c 0x5b 0x00 0x1190 0x1a 0x00 0x1194 0x89 0x00 0x10cc 0xf0 0x00 0x1008 0x09 0x00 0x1014 0x05 0x00 0x104c 0x08 0x00 0x1050 0x08 0x00 0x10d8 0x0f 0x00 0x1118 0x1c 0x00 0x10f8 0x07 0x00 0x11f8 0x08 0x00 0xe84 0x15 0x00 0xe90 0x3f 0x00 0xee4 0x02 0x00 0xe40 0x06 0x00 0xe3c 0x18 0x00 0x2dc 0x05 0x00 0x388 0x77 0x00 0x398 0x0b 0x00 0x3e0 0x0f 0x00 0x60c 0x1d 0x00 0x614 0x07 0x00 0x620 0xc1 0x00 0x694 0x00 0x00 0x3d0 0x8c 0x00 0x1424 0x01 0x00 0x1428 0x01 0x00 0x200 0x00 0x00 0x244 0x03 0x00>;
+	qcom,parf-debug-reg = <0x1b0 0x24 0x28 0x224 0x500 0x4d0 0x4d4 0x3c0 0x630 0x230 0x00>;
+	qcom,dbi-debug-reg = <0x104 0x110 0x80 0x204 0x730 0x734 0x738 0x73c>;
+	qcom,phy-debug-reg = <0x1cc 0x1d0 0x1d4 0x1d8 0x1dc 0x1e0 0x1e4 0x1f8 0xed0 0x16d0 0xedc 0x16dc 0x11e0 0x19e0 0xa00 0x1200 0xa04 0x1204 0xa08 0x1208 0xa0c 0x120c 0xa10 0x1210 0xa14 0x1214 0xa18 0x1218 0xc20 0x1420 0x214 0x218 0x21c 0x220 0x224 0x228 0x22c 0x230 0x234 0x238 0x23c 0x600 0x604>;
+
+	/delete-property/ phys;
+	/delete-property/ phy-names;
+	/delete-property/ power-domains;
+	/delete-property/ operating-points-v2;
+	/delete-property/ perst-gpios;
+	/delete-property/ wake-gpios;
+	/delete-property/ num-lanes;
+	/delete-node/ opp-table;
 };
 
 &pcieport0 {
+	/*
+	 * The 01:00.0 endpoint (17cb:1103).  cnss_pci_init_smmu() takes the
+	 * iommu-dma window from qcom,iommu-group and the firmware carveout
+	 * from memory-region; both are read off the pci device's of_node.
+	 */
 	wifi@0 {
 		compatible = "pci17cb,1103";
 		reg = <0x10000 0x0 0x0 0x0 0x0>;
+
+		qcom,iommu-group = <&cnss_pci_iommu_group>;
+		memory-region = <&cnss_wlan_region>;
+
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		cnss_pci_iommu_group: cnss-pci-iommu-group {
+			qcom,iommu-msi-size = <0x1000>;
+			qcom,iommu-dma-addr-pool = <0xa0000000 0x10000000>;
+			qcom,iommu-dma = "fastmap";
+			qcom,iommu-pagetable = "coherent";
+			qcom,iommu-faults = "stall-disable", "HUPCF",
+					    "no-CFRE", "non-fatal";
+		};
 	};
 };
 
+/*
+ * Kept enabled only for its clock: gcc takes pcie_0_pipe_clk from this
+ * node's "pcie_0_pipe_clk" fixed-rate output.  The PHY registers are
+ * programmed by pci-msm-drv (qcom,phy-sequence), not by the mainline
+ * qmp driver -- it never gets phy_init() because nobody phandle-links
+ * the phy.
+ */
 &pcie0_phy {
 	vdda-phy-supply = <&pm8350_l5>;
 	vdda-pll-supply = <&pm8350c_l10>;
 
 	status = "okay";
+};
+
+&soc {
+	/* Genpd-to-regulator bridge for pci-msm's gdsc-vdd-supply. */
+	pcie0_gdsc_reg: regulator-pcie0-gdsc {
+		compatible = "qcom,genpd-regulator";
+		regulator-name = "pcie0_gdsc";
+		power-domains = <&gcc PCIE_0_GDSC>;
+	};
+
+	/*
+	 * AOP QMP mailbox: cnss2 talks to the AOP over this (PDC / OL CPR
+	 * vreg votes).  Stock node is "qcom,qmp-aop" under /soc; it is the
+	 * msm_qmp shim backed by the mainline aoss-qmp device.
+	 */
+	qmp_aop: qcom,qmp-aop {
+		compatible = "qcom,qmp-mbox";
+		qcom,qmp = <&aoss_qmp>;
+		label = "aop";
+		#mbox-cells = <1>;
+	};
+
+	/*
+	 * QCA6490 WLAN platform device (stock-runtime.dts
+	 * qcom,cnss-qca6490@b0000000).  Supplies share pm8350/pm8350c/
+	 * pmr735a rails with bt_qca6490; the en/sw-ctrl/xo GPIOs are the
+	 * same 80/81/82/204 the btpower node uses (stock does that too:
+	 * cnss2 only reads bt-en and drives wlan-en via pinctrl, the BT
+	 * HAL drives them through /dev/btpower).
+	 */
+	cnss_qca6490: qcom,cnss-qca6490@b0000000 {
+		compatible = "qcom,cnss-qca6490";
+		reg = <0x0 0xb0000000 0x0 0x10000>;
+		reg-names = "smmu_iova_ipa";
+
+		wlan-en-gpio = <&tlmm 80 GPIO_ACTIVE_HIGH>;
+		qcom,bt-en-gpio = <&tlmm 81 GPIO_ACTIVE_HIGH>;
+		qcom,sw-ctrl-gpio = <&tlmm 82 GPIO_ACTIVE_HIGH>;
+		qcom,xo-clk-gpio = <&tlmm 204 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "wlan_en_active", "wlan_en_sleep";
+		pinctrl-0 = <&cnss_wlan_en_active>;
+		pinctrl-1 = <&cnss_wlan_en_sleep>;
+
+		qcom,wlan;
+		qcom,wlan-rc-num = <0>;
+		qcom,wlan-ramdump-dynamic = <0x420000>;
+		qcom,wlan-cbc-enabled;
+		use-pm-domain;
+		cnss-enable-self-recovery;
+		qcom,same-dt-multi-dev;
+
+		mboxes = <&qmp_aop 0>;
+		qcom,vreg_ipa = "s3e";
+
+		vdd-wlan-aon-supply = <&pmr735a_s2>;
+		qcom,vdd-wlan-aon-config = <0xf7120 0xfde80 0 0 1>;
+		vdd-wlan-dig-supply = <&pm8350_s11>;
+		qcom,vdd-wlan-dig-config = <0xebd70 0x11da50 0 0 1>;
+		vdd-wlan-io-supply = <&pm8350_s10>;
+		qcom,vdd-wlan-io-config = <0x1b7740 0x1b7740 0 0 1>;
+		vdd-wlan-rfa1-supply = <&pm8350c_s1>;
+		qcom,vdd-wlan-rfa1-config = <0x1cfde0 0x1ee240 0 0 1>;
+		vdd-wlan-rfa2-supply = <&pm8350_s12>;
+		qcom,vdd-wlan-rfa2-config = <0x149970 0x1f20c0 0 0 1>;
+		wlan-ant-switch-supply = <&pmr735a_l7>;
+		qcom,wlan-ant-switch-config = <0x2ab980 0x2ab980 0 0 1>;
+
+		/*
+		 * Stock paths "pcie_to_memnoc" / "memnoc_to_ddr", rewritten
+		 * with mainline sm8450 ICC ids + tag cells.
+		 */
+		interconnects = <&pcie_noc MASTER_PCIE_0 QCOM_ICC_TAG_ALWAYS
+				 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>,
+				<&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ALWAYS
+				 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
+		interconnect-names = "pcie_to_memnoc", "memnoc_to_ddr";
+		qcom,icc-path-count = <2>;
+		qcom,bus-bw-cfg-count = <9>;
+		qcom,bus-bw-cfg = <0x00 0x00 0x8ca 0x186a00 0x1d4c 0x186a00
+				   0x7530 0x186a00 0x186a0 0x186a00
+				   0x2ab98 0x626380 0x2ab98 0x626380
+				   0x2ab98 0x822080 0x1d4c 0x30d400
+				   0x00 0x00 0x8ca 0x1b8a00
+				   0x1d4c 0x1b8a00 0x7530 0x1b8a00
+				   0x186a0 0x1b8a00 0x2ab98 0x5eec00
+				   0x2ab98 0x7faf80 0x2ab98 0xc35000
+				   0x1d4c 0x216600>;
+	};
 };
 
 &pm8350_gpios {
@@ -1982,6 +2241,56 @@
 		drive-strength = <16>;
 		output-low;
 		bias-pull-down;
+	};
+
+	/* cnss2's wlan_en active/sleep states, stock cnss_pins (drive 16/2). */
+	cnss_pins: cnss-pins {
+		cnss_wlan_en_active: cnss-wlan-en-active {
+			pins = "gpio80";
+			function = "gpio";
+			drive-strength = <16>;
+			output-high;
+			bias-pull-up;
+		};
+
+		cnss_wlan_en_sleep: cnss-wlan-en-sleep {
+			pins = "gpio80";
+			function = "gpio";
+			drive-strength = <2>;
+			output-low;
+			bias-pull-down;
+		};
+	};
+
+	/* Stock pcie0 pin group: perst 94, clkreq 95, wake 96. */
+	pcie0_pins: pcie0-pins {
+		pcie0_perst_default: pcie0-perst-default {
+			pins = "gpio94";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+
+		pcie0_clkreq_default: pcie0-clkreq-default {
+			pins = "gpio95";
+			function = "pcie0_clkreqn";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+
+		pcie0_wake_default: pcie0-wake-default {
+			pins = "gpio96";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+
+		pcie0_clkreq_sleep: pcie0-clkreq-sleep {
+			pins = "gpio95";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
 	};
 };
 
