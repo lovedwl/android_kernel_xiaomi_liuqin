@@ -146,15 +146,12 @@ static ssize_t max_brightness_clone_show(struct device *dev,
 }
 
 /*
- * Hand-rolled device_attribute: DEVICE_ATTR()'s VERIFY_OCTAL_PERMISSIONS()
- * rejects world-writable modes, and vendor HWC (uid system) must be able to
- * write this node.
+ * 0664: sysfs rejects world-writable attributes outright ("Invalid
+ * permissions"), and vendor HWC runs as uid/gid system, which ueventd gives
+ * these nodes via its mi_display rules.
  */
-static struct device_attribute dev_attr_brightness_clone = {
-	.attr = { .name = "brightness_clone", .mode = 0666 },
-	.show = brightness_clone_show,
-	.store = brightness_clone_store,
-};
+static struct device_attribute dev_attr_brightness_clone =
+	__ATTR(brightness_clone, 0664, brightness_clone_show, brightness_clone_store);
 static DEVICE_ATTR_RO(max_brightness_clone);
 
 static struct attribute *mi_display_attrs[] = {
