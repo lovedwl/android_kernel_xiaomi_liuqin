@@ -17835,7 +17835,11 @@ static int  wlan_hdd_state_ctrl_param_create(void)
 	}
 	wlan_hdd_state_major = MAJOR(device);
 
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0))
+	class = class_create(WLAN_CTRL_NAME);
+#else
 	class = class_create(THIS_MODULE, WLAN_CTRL_NAME);
+#endif
 	if (IS_ERR(class)) {
 		pr_err("wlan_hdd_state class_create error");
 		goto class_err;
