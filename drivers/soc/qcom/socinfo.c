@@ -246,6 +246,8 @@ struct qcom_socinfo {
 #endif /* CONFIG_DEBUG_FS */
 };
 
+static u32 soc_serial_number;
+
 struct soc_id {
 	unsigned int id;
 	const char *name;
@@ -892,6 +894,17 @@ static void socinfo_debugfs_init(struct qcom_socinfo *qcom_socinfo,
 static void socinfo_debugfs_exit(struct qcom_socinfo *qcom_socinfo) {  }
 #endif /* CONFIG_DEBUG_FS */
 
+/*
+ * Vendor modules (icnss2/cnss2, the qca Wi-Fi stack built on top of them)
+ * call this by name; mainline only exposes the serial number as a
+ * soc_device_attribute string.  Export the raw value as the vendor API does.
+ */
+u32 socinfo_get_serial_number(void)
+{
+	return soc_serial_number;
+}
+EXPORT_SYMBOL(socinfo_get_serial_number);
+
 static int qcom_socinfo_probe(struct platform_device *pdev)
 {
 	struct qcom_socinfo *qs;
@@ -921,9 +934,10 @@ static int qcom_socinfo_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	if (offsetofend(struct socinfo, serial_num) <= item_size) {
+		soc_serial_number = le32_to_cpu(info->serial_num);
 		qs->attr.serial_number = devm_kasprintf(&pdev->dev, GFP_KERNEL,
 							"%u",
-							le32_to_cpu(info->serial_num));
+							soc_serial_number);
 		if (!qs->attr.serial_number)
 			return -ENOMEM;
 	}
