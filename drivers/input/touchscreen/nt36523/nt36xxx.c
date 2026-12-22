@@ -727,6 +727,17 @@ static int32_t nvt_parse_dt(struct device *dev)
 	NVT_LOG("novatek,wgp-stylus=%d\n", ts->wgp_stylus);
 
 	/*
+	 * The NT36532 is a TDDI: display and touch share one die.  The display
+	 * driver's panel init sequence resets it, so when the touch driver is
+	 * brought up *after* the panel is prepared (this board loads the SPI
+	 * master late, once techpack msm_drm has enabled the display) the
+	 * probe-time engineering reset must be skipped -- it also resets the
+	 * display side and blanks the panel.
+	 */
+	ts->no_eng_reset = of_property_read_bool(np, "novatek,no-eng-reset");
+	NVT_LOG("novatek,no-eng-reset=%d\n", ts->no_eng_reset);
+
+	/*
 	 * The pen half of the report is sampled on the same fine grid as the
 	 * finger half: ten firmware units per panel pixel.  Measured on liuqin
 	 * with the stock firmware, pen coordinates span 17978 x 27934 for the
@@ -1475,7 +1486,8 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 	if (!ts->is_panel_follower) {
 		WRITE_ONCE(ts->panel_on, true);
 		NVT_LOG("Hi1\n");
-		nvt_eng_reset();
+		if (!ts->no_eng_reset)
+			nvt_eng_reset();
 		NVT_LOG("Hi2\n");
 #if NVT_TOUCH_SUPPORT_HW_RST
 		gpio_set_value(ts->reset_gpio, 1);
