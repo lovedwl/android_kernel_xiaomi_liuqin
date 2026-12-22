@@ -3616,6 +3616,11 @@ static void dsi_panel_setup_vm_ops(struct dsi_panel *panel, bool trusted_vm_env)
 	}
 }
 
+/* The panel is kfree()d by dsi_panel_put(), not by device refcounting. */
+static void dsi_panel_mipi_dev_release(struct device *dev)
+{
+}
+
 struct dsi_panel *dsi_panel_get(struct device *parent,
 				struct device_node *of_node,
 				struct device_node *parser_node,
@@ -3738,9 +3743,21 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 	}
 
 	panel->power_mode = SDE_MODE_DPMS_OFF;
+
+	/*
+	 * The techpack panel is not a device node, so the embedded
+	 * mipi_dsi_device never got a real struct device.  DRM's panel
+	 * helpers take device references through panel->dev
+	 * (drm_panel_add_follower() -> get_device()) and of_drm_find_panel()
+	 * matches on ->of_node, so initialize the embedded device properly.
+	 */
+	device_initialize(&panel->mipi_device.dev);
+	dev_set_name(&panel->mipi_device.dev, "dsi_panel-%s", panel->name);
+	panel->mipi_device.dev.release = dsi_panel_mipi_dev_release;
+	panel->mipi_device.dev.of_node = of_node;
+
 	drm_panel_init(&panel->drm_panel, &panel->mipi_device.dev,
 			NULL, DRM_MODE_CONNECTOR_DSI);
-	panel->mipi_device.dev.of_node = of_node;
 
 	drm_panel_add(&panel->drm_panel);
 
@@ -3755,6 +3772,9 @@ error:
 void dsi_panel_put(struct dsi_panel *panel)
 {
 	drm_panel_remove(&panel->drm_panel);
+
+	/* Drop the reference taken by device_initialize(). */
+	put_device(&panel->mipi_device.dev);
 
 	/* free resources allocated for ESD check */
 	dsi_panel_esd_config_deinit(&panel->esd_config);
@@ -3853,7 +3873,10 @@ int dsi_panel_drv_deinit(struct dsi_panel *panel)
 		DSI_ERR("[%s] failed to put regs, rc=%d\n", panel->name, rc);
 
 	panel->host = NULL;
-	memset(&panel->mipi_device, 0x0, sizeof(panel->mipi_device));
+	/* The embedded struct device stays initialized (see dsi_panel_get). */
+	panel->mipi_device.host = NULL;
+	panel->mipi_device.channel = 0;
+	panel->mipi_device.lanes = 0;
 
 	mutex_unlock(&panel->panel_lock);
 	return rc;
