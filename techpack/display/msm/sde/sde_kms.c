@@ -919,9 +919,24 @@ static int _sde_kms_splash_mem_put(struct sde_kms *sde_kms,
 	if (!splash->ref_cnt) {
 		mmu->funcs->one_to_one_unmap(mmu, splash->splash_buf_base,
 				splash->splash_buf_size);
-		rc = _sde_kms_release_shared_buffer(splash->splash_buf_base,
-				splash->splash_buf_size, splash->ramdump_base,
-				splash->ramdump_size);
+		/*
+		 * A reserved-memory node marked "no-map" has no kernel linear
+		 * mapping (MEMBLOCK_NOMAP). Passing its PFNs to
+		 * free_reserved_page() poisons the buddy allocator with
+		 * unmapped pages and triggers EL1 L2 translation faults once
+		 * userspace allocates them (also keep_bootcon simplefb still
+		 * maps the splash region).
+		 */
+		if (!splash->no_map)
+			rc = _sde_kms_release_shared_buffer(
+					splash->splash_buf_base,
+					splash->splash_buf_size,
+					splash->ramdump_base,
+					splash->ramdump_size);
+		else
+			SDE_INFO("skip freeing no-map splash region %#lx+%#x\n",
+					splash->splash_buf_base,
+					splash->splash_buf_size);
 		splash->splash_buf_base = 0;
 		splash->splash_buf_size = 0;
 	}
@@ -4782,6 +4797,7 @@ static int _sde_kms_get_splash_data(struct sde_splash_data *data)
 			mem->splash_buf_base = (unsigned long)r.start;
 			mem->splash_buf_size = (r.end - r.start) + 1;
 			mem->ref_cnt = 0;
+			mem->no_map = of_property_read_bool(node, "no-map");
 			splash_display->splash = mem;
 			data->num_splash_regions++;
 		} else {

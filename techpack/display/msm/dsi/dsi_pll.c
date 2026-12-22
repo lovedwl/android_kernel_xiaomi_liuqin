@@ -119,8 +119,9 @@ mem_err:
 	if (trim_codes)
 		memunmap(trim_codes);
 
-	/* free the dfps memory here */
-	dsi_pll_free_bootmem(offsets[0], offsets[1]);
+	/* free the dfps memory here unless it is marked no-map */
+	if (!of_property_read_bool(pnode, "no-map"))
+		dsi_pll_free_bootmem(offsets[0], offsets[1]);
 
 node_err:
 	if (pnode)

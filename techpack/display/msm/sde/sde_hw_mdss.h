@@ -693,6 +693,7 @@ struct sde_splash_mem {
 	u32 ramdump_size;
 	unsigned long ramdump_base;
 	u32 ref_cnt;
+	bool no_map;
 };
 
 /**
