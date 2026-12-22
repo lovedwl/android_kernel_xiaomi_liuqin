@@ -1583,6 +1583,14 @@
 
 &pcieport0 {
 	/*
+	 * The root port and the endpoint share one iommu group, so the root
+	 * port (which is added to its DMA domain first) must carry the same
+	 * qcom,iommu-group window -- mainline dma-iommu takes the IOVA
+	 * aperture from the first device that initialises the domain.
+	 */
+	qcom,iommu-group = <&cnss_pci_iommu_group>;
+
+	/*
 	 * The 01:00.0 endpoint (17cb:1103).  cnss_pci_init_smmu() takes the
 	 * iommu-dma window from qcom,iommu-group and the firmware carveout
 	 * from memory-region; both are read off the pci device's of_node.

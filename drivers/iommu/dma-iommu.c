@@ -26,6 +26,7 @@
 #include <linux/mm.h>
 #include <linux/mutex.h>
 #include <linux/msi.h>
+#include <linux/of.h>
 #include <linux/of_iommu.h>
 #include <linux/pci.h>
 #include <linux/pci-p2pdma.h>
@@ -673,6 +674,8 @@ static int iommu_dma_init_domain(struct iommu_domain *domain, struct device *dev
 	struct iommu_dma_cookie *cookie = domain->iova_cookie;
 	const struct bus_dma_region *map = dev->dma_range_map;
 	unsigned long order, base_pfn;
+	struct device_node *grp;
+	u32 win[2];
 	struct iova_domain *iovad;
 	int ret;
 
@@ -684,6 +687,28 @@ static int iommu_dma_init_domain(struct iommu_domain *domain, struct device *dev
 	/* Use the smallest supported page size for IOVA granularity */
 	order = __ffs(domain->pgsize_bitmap);
 	base_pfn = 1;
+
+	/*
+	 * Vendor (qcom) iommu-group nodes carry the DMA IOVA window in
+	 * "qcom,iommu-dma-addr-pool".  Mainline ignores it and hands out IOVAs
+	 * from the top of the 32-bit space.  The QCA6490 WLAN firmware is told
+	 * MHICTRLBASE/MHICTRLLIMIT from the same window (cnss2 passes
+	 * mhi_ctrl->iova_start/iova_stop = smmu_iova_start/len) and goes to
+	 * SYS_ERR when the rings/BHIE tables live outside of it, so honour the
+	 * window here.
+	 */
+	grp = of_parse_phandle(dev->of_node, "qcom,iommu-group", 0);
+	if (grp) {
+		if (!of_property_read_u32_array(grp, "qcom,iommu-dma-addr-pool",
+						win, ARRAY_SIZE(win))) {
+			domain->geometry.aperture_start = win[0];
+			domain->geometry.aperture_end = (u64)win[0] + win[1] - 1;
+			domain->geometry.force_aperture = true;
+			dev_info(dev, "iommu-dma: IOVA window %#x-%#llx\n",
+				 win[0], (u64)win[0] + win[1] - 1);
+		}
+		of_node_put(grp);
+	}
 
 	/* Check the domain allows at least some access to the device... */
 	if (map) {
