@@ -1666,17 +1666,34 @@
 
 		novatek,pen-support;
 
-		firmware-name = "novatek/liuqin/novatek_nt36532_m81_fw_csot.bin";
+		/*
+		 * The NT36532 is a TDDI die shared with the display.  The
+		 * display's panel init sequence resets it, so the probe-time
+		 * engineering reset (nvt_eng_reset, 0x5A to ENG_RST_ADDR)
+		 * blanks the panel once the display is up.  This board loads
+		 * the SPI master (spi-geni-qcom) only after techpack msm_drm
+		 * has enabled the display, hence: no engineering reset.
+		 */
+		novatek,no-eng-reset;
 
 		/*
-		 * The NT36532 is a TDDI die shared with the display. The DRM
-		 * panel prepare sequence resets it and discards the RAM-loaded
-		 * touch firmware, so the touch driver must follow the panel and
-		 * download the firmware again after every prepare (E22 finding:
-		 * touch worked in E12/E13 only because no display driver
-		 * existed yet to reset the die).
+		 * Firmware lives flat in /vendor/firmware on this unit
+		 * (novatek_nt36532_m81_fw_csot.bin).  The driver overrides
+		 * this from the kernel command line anyway: liuqin fits a
+		 * CSOT (m81_42_02_0b) or Tianma (m81_36_02_0a) module.
 		 */
-		panel = <&panel>;
+		firmware-name = "novatek_nt36532_m81_fw_csot.bin";
+
+		/*
+		 * Standard DRM panel follower: the NT36532 is a TDDI die
+		 * shared with the display, so the driver is power-cycled
+		 * together with the panel (drm_panel_add_follower() ->
+		 * panel_prepared/panel_unpreparing).  The techpack (SDE)
+		 * panel keeps a struct drm_panel and now calls
+		 * drm_panel_prepare()/drm_panel_unprepare() around its
+		 * bridge enable/disable, so the follower path works.
+		 */
+		panel = <&dsi_m81_42_02_0b_panel>;
 	};
 };
 
