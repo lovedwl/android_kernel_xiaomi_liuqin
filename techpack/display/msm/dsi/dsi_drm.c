@@ -7,6 +7,7 @@
 
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_atomic.h>
+#include <drm/drm_panel.h>
 
 #include "msm_kms.h"
 #include "sde_connector.h"
@@ -270,6 +271,15 @@ static void dsi_bridge_enable(struct drm_bridge *bridge)
 				true);
 		}
 	}
+
+	/*
+	 * The techpack keeps a struct drm_panel but never drove the DRM panel
+	 * lifecycle, which leaves drm_panel followers (the TDDI touch
+	 * controller that shares the die with this panel) without any
+	 * power sequencing.  Tell them now that the panel is fully up.
+	 */
+	if (display && display->panel)
+		drm_panel_prepare(&display->panel->drm_panel);
 }
 
 static void dsi_bridge_disable(struct drm_bridge *bridge)
@@ -284,6 +294,10 @@ static void dsi_bridge_disable(struct drm_bridge *bridge)
 		return;
 	}
 	display = c_bridge->display;
+
+	/* Panic-unprepare any panel follower before the panel goes dark. */
+	if (display && display->panel)
+		drm_panel_unprepare(&display->panel->drm_panel);
 
 	if (display)
 		display->enabled = false;
