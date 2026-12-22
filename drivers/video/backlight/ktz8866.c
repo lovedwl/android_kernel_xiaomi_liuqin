@@ -6,6 +6,7 @@
  */
 
 #include <linux/backlight.h>
+#include <linux/device.h>
 #include <linux/err.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
@@ -93,6 +94,130 @@ static const struct backlight_ops ktz8866_backlight_ops = {
 	.update_status = ktz8866_backlight_update_status,
 };
 
+/*
+ * liuqin: Xiaomi's vendor HWC (libsdmcore) switches its brightness updates
+ * to /sys/class/mi_display/disp-DSI-<n>/{brightness_clone,max_brightness_clone}
+ * once the display has been through Doze; on stock that class is provided by
+ * Xiaomi's out-of-tree display code.  Without it HWC only logs "Failed to
+ * open node = /sys/class/mi_display/disp-DSI-0/brightness_clone" and the
+ * panel stays dark after a screen-off/screen-on cycle (power key wake).
+ * Export this same ktz8866 backlight device under that name so HWC keeps
+ * driving the panel.
+ */
+static struct class *mi_display_class;
+static struct backlight_device *mi_display_bl;
+
+static ssize_t brightness_clone_show(struct device *dev,
+				     struct device_attribute *attr, char *buf)
+{
+	if (!mi_display_bl)
+		return -ENODEV;
+
+	return sysfs_emit(buf, "%d\n", mi_display_bl->props.brightness);
+}
+
+static ssize_t brightness_clone_store(struct device *dev,
+				      struct device_attribute *attr,
+				      const char *buf, size_t count)
+{
+	int val, ret;
+
+	ret = kstrtoint(buf, 10, &val);
+	if (ret)
+		return ret;
+	if (!mi_display_bl)
+		return -ENODEV;
+
+	val = clamp(val, 0, (int)mi_display_bl->props.max_brightness);
+	ret = backlight_device_set_brightness(mi_display_bl, val);
+	if (ret)
+		return ret;
+
+	return count;
+}
+
+static ssize_t max_brightness_clone_show(struct device *dev,
+					 struct device_attribute *attr, char *buf)
+{
+	if (!mi_display_bl)
+		return -ENODEV;
+
+	return sysfs_emit(buf, "%d\n", mi_display_bl->props.max_brightness);
+}
+
+/*
+ * Hand-rolled device_attribute: DEVICE_ATTR()'s VERIFY_OCTAL_PERMISSIONS()
+ * rejects world-writable modes, and vendor HWC (uid system) must be able to
+ * write this node.
+ */
+static struct device_attribute dev_attr_brightness_clone = {
+	.attr = { .name = "brightness_clone", .mode = 0666 },
+	.show = brightness_clone_show,
+	.store = brightness_clone_store,
+};
+static DEVICE_ATTR_RO(max_brightness_clone);
+
+static struct attribute *mi_display_attrs[] = {
+	&dev_attr_brightness_clone.attr,
+	&dev_attr_max_brightness_clone.attr,
+	NULL,
+};
+
+static const struct attribute_group mi_display_attr_group = {
+	.attrs = mi_display_attrs,
+};
+
+static const struct attribute_group *mi_display_attr_groups[] = {
+	&mi_display_attr_group,
+	NULL,
+};
+
+static struct device *mi_display_dev;
+
+static int mi_display_register(struct backlight_device *bl)
+{
+	struct device *dev;
+
+	mi_display_bl = bl;
+
+	mi_display_class = class_create("mi_display");
+	if (IS_ERR(mi_display_class)) {
+		int ret = PTR_ERR(mi_display_class);
+
+		mi_display_class = NULL;
+		return ret;
+	}
+
+	dev = device_create_with_groups(mi_display_class, NULL, 0, NULL,
+					mi_display_attr_groups, "disp-DSI-0");
+	if (IS_ERR(dev)) {
+		int ret = PTR_ERR(dev);
+
+		class_destroy(mi_display_class);
+		mi_display_class = NULL;
+		return ret;
+	}
+
+	mi_display_dev = dev;
+
+	return 0;
+}
+
+static void mi_display_unregister(void)
+{
+	mi_display_bl = NULL;
+
+	if (mi_display_dev) {
+		device_destroy(mi_display_class, 0);
+		mi_display_dev = NULL;
+	}
+
+	if (mi_display_class) {
+		class_destroy(mi_display_class);
+		mi_display_class = NULL;
+	}
+}
+
 static void ktz8866_init(struct ktz8866 *ktz)
 {
 	unsigned int val = 0;
@@ -168,12 +293,20 @@ static int ktz8866_probe(struct i2c_client *client)
 	i2c_set_clientdata(client, backlight_dev);
 	backlight_update_status(backlight_dev);
 
+	ret = mi_display_register(backlight_dev);
+	if (ret)
+		dev_warn(&client->dev,
+			 "failed to export mi_display brightness clone: %d\n",
+			 ret);
+
 	return 0;
 }
 
 static void ktz8866_remove(struct i2c_client *client)
 {
 	struct backlight_device *backlight_dev = i2c_get_clientdata(client);
+
+	mi_display_unregister();
 	backlight_dev->props.brightness = 0;
 	backlight_update_status(backlight_dev);
 }
