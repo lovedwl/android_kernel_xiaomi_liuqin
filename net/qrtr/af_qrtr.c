@@ -794,7 +794,7 @@ static void qrtr_port_remove(struct qrtr_sock *ipc)
  *
  * Port may be:
  *   0: Assign ephemeral port in [QRTR_MIN_EPH_SOCKET, QRTR_MAX_EPH_SOCKET]
- *   <QRTR_MIN_EPH_SOCKET: Specified; requires CAP_NET_ADMIN
+ *   <QRTR_MIN_EPH_SOCKET: Specified; requires CAP_NET_ADMIN or CAP_NET_BIND_SERVICE
  *   >QRTR_MIN_EPH_SOCKET: Specified; available to all
  */
 static int qrtr_port_assign(struct qrtr_sock *ipc, int *port)
@@ -804,7 +804,8 @@ static int qrtr_port_assign(struct qrtr_sock *ipc, int *port)
 	if (!*port) {
 		rc = xa_alloc(&qrtr_ports, port, ipc, QRTR_EPH_PORT_RANGE,
 				GFP_KERNEL);
-	} else if (*port < QRTR_MIN_EPH_SOCKET && !capable(CAP_NET_ADMIN)) {
+	} else if (*port < QRTR_MIN_EPH_SOCKET &&
+		   !capable(CAP_NET_ADMIN) && !capable(CAP_NET_BIND_SERVICE)) {
 		rc = -EACCES;
 	} else if (*port == QRTR_PORT_CTRL) {
 		rc = xa_insert(&qrtr_ports, 0, ipc, GFP_KERNEL);
