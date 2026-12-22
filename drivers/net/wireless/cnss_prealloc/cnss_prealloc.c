@@ -149,7 +149,6 @@ static void cnss_pool_deinit(void)
  */
 static int cnss_pool_get_index(void *mem)
 {
-	size_t size;
 	int i;
 
 	if (!virt_addr_valid(mem))
@@ -157,15 +156,14 @@ static int cnss_pool_get_index(void *mem)
 
 	/*
 	 * 6.12: struct page no longer exposes slab_cache (split into struct
-	 * slab).  Every pool has a unique object size, so use ksize() to find
-	 * the pool the object belongs to.
+	 * slab, private to mm/).  Compare the object's slab cache with each
+	 * pool's cache through kmem_cache_owns() -- asking ksize() is wrong:
+	 * a kmalloc-8k object has the same ksize() as a cnss-pool-8k object
+	 * and would be freed to the wrong cache ("cache_from_obj: Wrong slab
+	 * cache").
 	 */
-	size = ksize(mem);
-	if (!size)
-		return -ENOENT;
-
 	for (i = 0; i < ARRAY_SIZE(cnss_pools); i++) {
-		if (cnss_pools[i].size == size)
+		if (kmem_cache_owns(cnss_pools[i].cache, mem))
 			return i;
 	}
 

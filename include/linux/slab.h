@@ -483,6 +483,7 @@ __kmem_cache_default_args(const char *name, unsigned int size,
 		default: __kmem_cache_create)(__name, __object_size, __args, __VA_ARGS__)
 
 void kmem_cache_destroy(struct kmem_cache *s);
+bool kmem_cache_owns(struct kmem_cache *s, void *obj);
 int kmem_cache_shrink(struct kmem_cache *s);
 
 /*

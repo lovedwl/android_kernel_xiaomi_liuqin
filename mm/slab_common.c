@@ -607,6 +607,37 @@ void kmem_cache_destroy(struct kmem_cache *s)
 EXPORT_SYMBOL(kmem_cache_destroy);
 
 /**
+ * kmem_cache_owns() - check whether an object belongs to a given slab cache
+ * @s: slab cache to test against
+ * @obj: object pointer
+ *
+ * Out-of-tree drivers that keep their own kmem_cache (e.g. the CNSS
+ * preallocated mempools) need a way to tell whether a pointer was
+ * allocated from that dedicated cache rather than from kmalloc().
+ * ksize() cannot answer that: a kmalloc-8k object and a dedicated 8k
+ * cache object both report 8192.  Compare the cache pointer of the
+ * object's slab instead (slab metadata lives in struct slab, private to
+ * mm/ since 6.6).
+ *
+ * Return: true if @obj is an object of @s, false otherwise (including
+ * non-slab memory such as vmalloc or pages).
+ */
+bool kmem_cache_owns(struct kmem_cache *s, void *obj)
+{
+	struct slab *slab;
+
+	if (!s || !obj || !virt_addr_valid(obj))
+		return false;
+
+	slab = virt_to_slab(obj);
+	if (!slab)
+		return false;
+
+	return slab->slab_cache == s;
+}
+EXPORT_SYMBOL(kmem_cache_owns);
+
+/**
  * kmem_cache_shrink - Shrink a cache.
  * @cachep: The cache to shrink.
  *
