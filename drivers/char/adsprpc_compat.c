@@ -4,11 +4,36 @@
  */
 #include <linux/compat.h>
 #include <linux/fs.h>
+#include <linux/ptrace.h>
+#include <linux/sched/task_stack.h>
 #include <linux/uaccess.h>
 #include <linux/msm_ion.h>
 
 #include "adsprpc_compat.h"
 #include "adsprpc_shared.h"
+
+/*
+ * This compat front-end builds the native ioctl structures on the 32-bit
+ * caller's user stack and re-enters the native unlocked_ioctl() with them.
+ * adsprpc_alloc_compat_user_space() did exactly that, but the generic helper was
+ * removed from mainline (no in-tree user left) and arm64 never had one in
+ * 6.12, so keep the same contract locally for this vendor driver.
+ */
+static void __user *adsprpc_alloc_compat_user_space(unsigned long len)
+{
+	struct pt_regs *regs = task_pt_regs(current);
+	void __user *ptr;
+
+	/* Refuse allocations larger than half of the 32-bit address space. */
+	if (unlikely(len > (((compat_uptr_t)~0) >> 1)))
+		return NULL;
+
+	ptr = (void __user *)(user_stack_pointer(regs) - len);
+	if (unlikely(!access_ok(ptr, len)))
+		return NULL;
+
+	return ptr;
+}
 
 #define COMPAT_FASTRPC_IOCTL_INVOKE \
 		_IOWR('R', 1, struct compat_fastrpc_ioctl_invoke)
@@ -319,7 +344,7 @@ static int compat_fastrpc_ioctl_invoke(struct file *filp,
 	if (err)
 		return err;
 	len = REMOTE_SCALARS_LENGTH(sc);
-	VERIFY(err, NULL != (inv = compat_alloc_user_space(
+	VERIFY(err, NULL != (inv = adsprpc_alloc_compat_user_space(
 		sizeof(*inv) + len * sizeof(union remote_arg))));
 	if (err)
 		return -EFAULT;
@@ -366,7 +391,7 @@ static int compat_get_fastrpc_ioctl_invoke2(
 		if (err)
 			goto bail;
 		len = REMOTE_SCALARS_LENGTH(sc);
-		VERIFY(err, NULL != (inv2_user = compat_alloc_user_space(
+		VERIFY(err, NULL != (inv2_user = adsprpc_alloc_compat_user_space(
 				sizeof(*inv2_user) + sizeof(*asyncinv_user) +
 					len * sizeof(union remote_arg))));
 		if (err) {
@@ -418,7 +443,7 @@ static int compat_get_fastrpc_ioctl_invoke2(
 				goto bail;
 			}
 		}
-		VERIFY(err, NULL != (inv2_user = compat_alloc_user_space(
+		VERIFY(err, NULL != (inv2_user = adsprpc_alloc_compat_user_space(
 							sizeof(*inv2_user))));
 		if (err) {
 			err = -EFAULT;
@@ -720,7 +745,7 @@ static int compat_fastrpc_control(struct file *filp,
 	compat_uptr_t p;
 
 	ctrl32 = compat_ptr(arg);
-	VERIFY(err, NULL != (ctrl = compat_alloc_user_space(
+	VERIFY(err, NULL != (ctrl = adsprpc_alloc_compat_user_space(
 						sizeof(*ctrl))));
 	if (err)
 		return -EFAULT;
@@ -752,7 +777,7 @@ static int compat_fastrpc_get_dsp_info(struct file *filp,
 	int err = 0;
 
 	info32 = compat_ptr(arg);
-	VERIFY(err, NULL != (info = compat_alloc_user_space(
+	VERIFY(err, NULL != (info = adsprpc_alloc_compat_user_space(
 						sizeof(*info))));
 	if (err)
 		return -EFAULT;
@@ -789,7 +814,7 @@ static inline long compat_fastrpc_mmap_device_ioctl(struct file *filp,
 		long ret;
 
 		map32 = compat_ptr(arg);
-		map = compat_alloc_user_space(sizeof(*map));
+		map = adsprpc_alloc_compat_user_space(sizeof(*map));
 		if (map == NULL)
 			return -EFAULT;
 
@@ -811,7 +836,7 @@ static inline long compat_fastrpc_mmap_device_ioctl(struct file *filp,
 		long ret;
 
 		unmap32 = compat_ptr(arg);
-		unmap = compat_alloc_user_space(sizeof(*unmap));
+		unmap = adsprpc_alloc_compat_user_space(sizeof(*unmap));
 		if (unmap == NULL)
 			return -EFAULT;
 
@@ -832,7 +857,7 @@ static inline long compat_fastrpc_mmap_device_ioctl(struct file *filp,
 		long ret;
 
 		map32 = compat_ptr(arg);
-		VERIFY(err, NULL != (map = compat_alloc_user_space(
+		VERIFY(err, NULL != (map = adsprpc_alloc_compat_user_space(
 							sizeof(*map))));
 		if (err)
 			return -EFAULT;
@@ -853,7 +878,7 @@ static inline long compat_fastrpc_mmap_device_ioctl(struct file *filp,
 		long ret;
 
 		map32 = compat_ptr(arg);
-		VERIFY(err, NULL != (map = compat_alloc_user_space(
+		VERIFY(err, NULL != (map = adsprpc_alloc_compat_user_space(
 							sizeof(*map))));
 		if (err)
 			return -EFAULT;
@@ -873,7 +898,7 @@ static inline long compat_fastrpc_mmap_device_ioctl(struct file *filp,
 		struct fastrpc_ioctl_munmap __user *unmap;
 
 		unmap32 = compat_ptr(arg);
-		VERIFY(err, NULL != (unmap = compat_alloc_user_space(
+		VERIFY(err, NULL != (unmap = adsprpc_alloc_compat_user_space(
 							sizeof(*unmap))));
 		if (err)
 			return -EFAULT;
@@ -916,7 +941,7 @@ long compat_fastrpc_device_ioctl(struct file *filp, unsigned int cmd,
 		struct fastrpc_ioctl_munmap __user *unmap;
 
 		unmap32 = compat_ptr(arg);
-		VERIFY(err, NULL != (unmap = compat_alloc_user_space(
+		VERIFY(err, NULL != (unmap = adsprpc_alloc_compat_user_space(
 							sizeof(*unmap))));
 		if (err)
 			return -EFAULT;
@@ -935,7 +960,7 @@ long compat_fastrpc_device_ioctl(struct file *filp, unsigned int cmd,
 		struct fastrpc_ioctl_init_attrs __user *init;
 
 		init32 = compat_ptr(arg);
-		VERIFY(err, NULL != (init = compat_alloc_user_space(
+		VERIFY(err, NULL != (init = adsprpc_alloc_compat_user_space(
 							sizeof(*init))));
 		if (err)
 			return -EFAULT;
@@ -954,7 +979,7 @@ long compat_fastrpc_device_ioctl(struct file *filp, unsigned int cmd,
 		long ret;
 
 		info32 = compat_ptr(arg);
-		VERIFY(err, NULL != (info = compat_alloc_user_space(
+		VERIFY(err, NULL != (info = adsprpc_alloc_compat_user_space(
 							sizeof(*info))));
 		if (err)
 			return -EFAULT;
