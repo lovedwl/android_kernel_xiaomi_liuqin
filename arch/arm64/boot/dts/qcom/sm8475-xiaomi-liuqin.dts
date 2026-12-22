@@ -311,20 +311,18 @@
 		};
 
 		/*
-		 * Zone sizes deliberately match the vendor firmware's own ramoops
-		 * node, so the console zone lands at the same physical address and
-		 * length in both kernels. That makes a failed boot here readable
-		 * from the stock kernel's /sys/fs/pstore afterwards, which is the
-		 * only post-mortem channel this board has: the debug UART is not
-		 * accessible on a retail unit. pstore allocates dmesg, console then
-		 * pmsg in that order, so any extra dmesg record zone would shift
-		 * the console zone and break that compatibility.
+		 * With record-size=0, pstore never allocates dmesg crash-record
+		 * zones and /sys/fs/pstore ends up with no dmesg-ramoops-* files.
+		 * Allocate 512 KiB for dmesg crash records (read back by a
+		 * subsequent 6.12 boot), 2 MiB console ring and 1 MiB pmsg, all
+		 * inside the 4 MiB reserved window at 0xa7000000.
 		 */
 		ramoops@a7000000 {
 			compatible = "ramoops";
 			reg = <0x0 0xa7000000 0x0 0x400000>;
+			record-size = <0x80000>;
 			console-size = <0x200000>;
-			pmsg-size = <0x200000>;
+			pmsg-size = <0x100000>;
 			no-map;
 		};
 
