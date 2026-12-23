@@ -434,9 +434,24 @@
 				mi,is-tddi-flag;
 				mi,feature-enabled;
 				mi,panel-id = <0x4d3831 0x50420200>;
-				qcom,dsi-supported-dfps-list = <0x78 0x5a 0x3c 0x32 0x30 0x1e>;
-				qcom,mdss-dsi-pan-fps-update = "dfps_immediate_porch_mode_vfp";
-				qcom,mdss-dsi-pan-enable-dynamic-fps;
+				/*
+				 * Dynamic fps (dfps) disabled on 6.12 desktop.
+				 * With dfps enabled the DSI host's seamless vfp update
+				 * (dfps_immediate_porch_mode_vfp: 120->50Hz grows vfp
+				 * 26 -> 4396, vtotal 3122 -> 7492) leaves the NT36532
+				 * panel black while DRM/SF still think the display is
+				 * ON (verified on device 2026-12-23 22:49/22:50: the
+				 * panel stays lit exactly as long as fps=120 is held,
+				 * and goes black the moment dsi_display_set_mode
+				 * switches to fps=50; only unprepare/prepare brings
+				 * it back).  With the dfps props absent the driver
+				 * exposes a single 120 Hz mode and never issues the
+				 * seamless timing update.
+				 *
+				 * qcom,dsi-supported-dfps-list = <0x78 0x5a 0x3c 0x32 0x30 0x1e>;
+				 * qcom,mdss-dsi-pan-fps-update = "dfps_immediate_porch_mode_vfp";
+				 * qcom,mdss-dsi-pan-enable-dynamic-fps;
+				 */
 				qcom,mdss-dsi-panel-blackness-level = <0xc9e>;
 				qcom,mdss-dsi-panel-peak-brightness = <0x401640>;
 				qcom,mdss-dsi-panel-hdr-color-primaries = <0x38a4 0x3c8c 0x7d00 0x4268 0x3c8c 0x7530 0x1f40 0xbb8>;
