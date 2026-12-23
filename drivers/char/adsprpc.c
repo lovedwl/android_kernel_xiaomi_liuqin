@@ -26,6 +26,7 @@
 #include <linux/list.h>
 #include <linux/hash.h>
 #include <soc/qcom/secure_buffer.h>
+#include <linux/firmware/qcom/qcom_scm.h>
 #include <linux/rpmsg.h>
 #include <linux/ipc_logging.h>
 #include <linux/remoteproc/qcom_rproc.h>
@@ -72,6 +73,40 @@ static void *fastrpc_create_ramdump_dev(const char *dev_name,
 					struct device *parent)
 {
 	return parent ? (void *)parent : NULL;
+}
+
+/*
+ * 6.12 port: CONFIG_QCOM_SECURE_BUFFER does not exist in this tree, so
+ * <soc/qcom/secure_buffer.h> only gives the -EINVAL stub.  Implement the one
+ * helper adsprpc needs on top of the mainline qcom_scm_assign_mem() API
+ * (vendor 5.10 passed batched region arrays to qcom_scm_assign_mem_regions;
+ * mainline takes one contiguous region per call).  Source/owner lists keep
+ * the vendor semantics: source_vmlist -> source vmids, dest vmids+perms ->
+ * qcom_scm_vmperm[].
+ */
+static int adsprpc_hyp_assign_phys(phys_addr_t addr, u64 size,
+				   u32 *source_vmlist, int source_nelems,
+				   int *dest_vmids, int *dest_perms,
+				   int dest_nelems)
+{
+	struct qcom_scm_vmperm *newvm;
+	u64 srcvm = 0;
+	int i, ret;
+
+	newvm = kcalloc(dest_nelems, sizeof(*newvm), GFP_KERNEL);
+	if (!newvm)
+		return -ENOMEM;
+
+	for (i = 0; i < source_nelems; i++)
+		srcvm |= BIT(source_vmlist[i]);
+	for (i = 0; i < dest_nelems; i++) {
+		newvm[i].vmid = dest_vmids[i];
+		newvm[i].perm = dest_perms[i];
+	}
+
+	ret = qcom_scm_assign_mem(addr, size, &srcvm, newvm, dest_nelems);
+	kfree(newvm);
+	return ret;
 }
 
 #define TZ_PIL_PROTECT_MEM_SUBSYS_ID 0x0C
@@ -1103,7 +1138,7 @@ skip_buf_cache:
 			int srcVM[2] = {VMID_HLOS, vmid};
 			int hyp_err = 0;
 
-			hyp_err = hyp_assign_phys(buf->phys,
+			hyp_err = adsprpc_hyp_assign_phys(buf->phys,
 				buf_page_size(buf->size),
 				srcVM, 2, destVM, destVMperm, 1);
 			if (hyp_err) {
@@ -1401,7 +1436,7 @@ static void fastrpc_mmap_free(struct fastrpc_mmap *map, uint32_t flags)
 			int hyp_err = 0;
 			int srcVM[2] = {VMID_HLOS, vmid};
 
-			hyp_err = hyp_assign_phys(map->phys,
+			hyp_err = adsprpc_hyp_assign_phys(map->phys,
 				buf_page_size(map->size),
 				srcVM, 2, destVM, destVMperm, 1);
 			if (hyp_err) {
@@ -1614,7 +1649,12 @@ static int fastrpc_mmap_create(struct fastrpc_file *fl, int fd, struct dma_buf *
 			goto bail;
 		}
 
-		map->attach->dma_map_attrs |= DMA_ATTR_DELAYED_UNMAP;
+		/*
+		 * 6.12 port: mainline has no CONFIG_QCOM_LAZY_MAPPING, so
+		 * qcom_sg_map_dma_buf()'s DMA_ATTR_DELAYED_UNMAP branch calls
+		 * the msm_dma_map_sg_attrs() !CONFIG stub (-EINVAL).  Use
+		 * the plain dma_map_sgtable() path instead.
+		 */
 		map->attach->dma_map_attrs |= DMA_ATTR_EXEC_MAPPING;
 
 		/*
@@ -1672,7 +1712,7 @@ static int fastrpc_mmap_create(struct fastrpc_file *fl, int fd, struct dma_buf *
 			int destVMperm[2] = {PERM_READ | PERM_WRITE,
 					PERM_READ | PERM_WRITE | PERM_EXEC};
 
-			err = hyp_assign_phys(map->phys,
+			err = adsprpc_hyp_assign_phys(map->phys,
 					buf_page_size(map->size),
 					srcVM, 1, destVM, destVMperm, 2);
 			if (err) {
@@ -1847,7 +1887,7 @@ static int fastrpc_buf_alloc(struct fastrpc_file *fl, size_t size,
 		int destVMperm[2] = {PERM_READ | PERM_WRITE,
 					PERM_READ | PERM_WRITE | PERM_EXEC};
 
-		err = hyp_assign_phys(buf->phys, buf_page_size(size),
+		err = adsprpc_hyp_assign_phys(buf->phys, buf_page_size(size),
 			srcVM, 1, destVM, destVMperm, 2);
 		if (err) {
 			ADSPRPC_DEBUG(
@@ -4201,7 +4241,7 @@ static int fastrpc_init_create_static_process(struct fastrpc_file *fl,
 		 * hyp_assign from HLOS to those VMs (LPASS, ADSP).
 		 */
 		if (rhvm->vmid && mem->refs == 1 && size) {
-			err = hyp_assign_phys(phys, (uint64_t)size,
+			err = adsprpc_hyp_assign_phys(phys, (uint64_t)size,
 				hlosvm, 1,
 				rhvm->vmid, rhvm->vmperm, rhvm->vmcount);
 			if (err) {
@@ -4255,7 +4295,7 @@ bail:
 			int hyp_err = 0;
 
 			/* Assign memory back to HLOS in case of errors */
-			hyp_err = hyp_assign_phys(phys, (uint64_t)size,
+			hyp_err = adsprpc_hyp_assign_phys(phys, (uint64_t)size,
 					rhvm->vmid, rhvm->vmcount,
 					hlosvm, hlosvmperm, 1);
 			if (hyp_err)
@@ -4766,7 +4806,7 @@ static int fastrpc_mmap_on_dsp(struct fastrpc_file *fl, uint32_t flags,
 	}
 	if (flags == ADSP_MMAP_REMOTE_HEAP_ADDR
 				&& me->channel[cid].rhvm.vmid && refs == 1) {
-		err = hyp_assign_phys(phys, (uint64_t)size,
+		err = adsprpc_hyp_assign_phys(phys, (uint64_t)size,
 				hlosvm, 1, me->channel[cid].rhvm.vmid,
 				me->channel[cid].rhvm.vmperm,
 				me->channel[cid].rhvm.vmcount);
@@ -4851,7 +4891,7 @@ static int fastrpc_munmap_on_dsp_rh(struct fastrpc_file *fl, uint64_t phys,
 			goto bail;
 	} else if (flags == ADSP_MMAP_REMOTE_HEAP_ADDR) {
 		if (me->channel[cid].rhvm.vmid) {
-			err = hyp_assign_phys(phys,
+			err = adsprpc_hyp_assign_phys(phys,
 					(uint64_t)size,
 					me->channel[cid].rhvm.vmid,
 					me->channel[cid].rhvm.vmcount,
