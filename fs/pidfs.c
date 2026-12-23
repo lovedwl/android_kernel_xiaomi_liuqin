@@ -319,7 +319,17 @@ static __poll_t pidfd_poll(struct file *file, struct poll_table_struct *pts)
 	guard(rcu)();
 	task = pid_task(pid, PIDTYPE_PID);
 	if (!task)
-		poll_flags = EPOLLIN | EPOLLRDNORM | EPOLLHUP;
+		/*
+		 * port: do not report EPOLLHUP here. Android 15's vendor lmkd
+		 * predates AOSP 667fdbfe923e ("lmkd: fix handling of EPOLLHUP
+		 * for pidfd") and confuses a pidfd's EPOLLHUP with a dropped
+		 * lmkd data socket; after its first low-memory kill it corrupts
+		 * its epoll bookkeeping and spins on epoll_wait(errno=22),
+		 * starving system_server's ProcessList.writeLmkd (watchdog ->
+		 * SYSTEM_RESTART loop). Report process exit with EPOLLIN only,
+		 * as Linux < 6.9 did before 43f0df54c96f added the EPOLLHUP.
+		 */
+		poll_flags = EPOLLIN | EPOLLRDNORM;
 	else if (task->exit_state && !delay_group_leader(task))
 		poll_flags = EPOLLIN | EPOLLRDNORM;
 
