@@ -275,6 +275,13 @@ struct dsi_panel {
 	int power_mode;
 	enum dsi_panel_physical_type panel_type;
 
+	/*
+	 * Xiaomi "mi,panel-id" DT property (<hi32 lo32> cells), used to select
+	 * the vendor's per-panel DFPS timbering tables (see
+	 * dsi_display_mi_dfps_timing_override() in dsi_display.c).
+	 */
+	u64 mi_panel_id;
+
 	struct dsi_panel_ops panel_ops;
 };
 
@@ -287,6 +294,8 @@ static inline bool dsi_panel_initialized(struct dsi_panel *panel)
 {
 	return panel->panel_initialized;
 }
+
+int dsi_panel_send_mi_dfps_fps_cmd(struct dsi_panel *panel, u32 refresh_rate);
 
 static inline void dsi_panel_acquire_panel_lock(struct dsi_panel *panel)
 {

@@ -5036,6 +5036,72 @@ static int dsi_display_dfps_calc_front_porch(
 	return 0;
 }
 
+/*
+ * Xiaomi DFPS porch override table (ported from the stock 5.10 msm_drm.ko
+ * symbol dsi_display_get_dfps_timing() @ 0x13acd4).
+ *
+ * For a few known panel ids the vendor driver does not use the generic
+ * "stretch vfp" math (dsi_display_dfps_calc_front_porch) to derive the DFPS
+ * mode timings.  Instead it looks up a hard-coded table keyed on the panel's
+ * mi,panel-id and on the requested refresh rate and writes both vfp and hfp.
+ * Values are in display-level units (the frame the generic code would write
+ * into adj_mode->timing.*).
+ *
+ * For panel 0x4d383150420200 (m81_42_02_0b, Xiaomi Pad 6 Pro) the generic
+ * formula gives vfp=4396 / vtotal=7492 for the 120->50 Hz switch, which
+ * desynchronises the NT36532 TCON: the panel goes black while the rest of the
+ * stack still reports the display as ON (only unprepare/prepare recovers it).
+ * Stock avoids that with the table below (50 Hz -> vfp=2524, hfp=498).
+ */
+struct dsi_mi_dfps_timing {
+	u32 refresh_rate;
+	u32 v_front_porch;
+	u32 h_front_porch;
+};
+
+static const struct dsi_mi_dfps_timing dsi_mi_dfps_timings_m81_42_02_0b[] = {
+	{  30, 6270, 498 },
+	{  48, 2758, 498 },
+	{  50, 2524, 498 },
+	{  60, 3148, 200 },
+	{  90,   26, 500 },
+	{ 144,   26,  52 },
+};
+
+static bool dsi_display_mi_dfps_timing_override(struct dsi_display *display,
+						struct dsi_display_mode *adj_mode)
+{
+	const struct dsi_mi_dfps_timing *table;
+	int i, len;
+
+	if (!display || !display->panel || !adj_mode)
+		return false;
+
+	switch (display->panel->mi_panel_id) {
+	case 0x4d383150420200ULL:	/* m81_42_02_0b */
+		table = dsi_mi_dfps_timings_m81_42_02_0b;
+		len = ARRAY_SIZE(dsi_mi_dfps_timings_m81_42_02_0b);
+		break;
+	default:
+		return false;
+	}
+
+	for (i = 0; i < len; i++) {
+		if (table[i].refresh_rate != adj_mode->timing.refresh_rate)
+			continue;
+
+		adj_mode->timing.v_front_porch = table[i].v_front_porch;
+		adj_mode->timing.h_front_porch = table[i].h_front_porch;
+		DSI_INFO("[%s] mi dfps timing: %u Hz -> vfp %u hfp %u\n",
+			 display->name, adj_mode->timing.refresh_rate,
+			 adj_mode->timing.v_front_porch,
+			 adj_mode->timing.h_front_porch);
+		return true;
+	}
+
+	return false;
+}
+
 /**
  * dsi_display_get_dfps_timing() - Get the new dfps values.
  * @display:         DSI display handle.
@@ -5069,6 +5135,16 @@ static int dsi_display_get_dfps_timing(struct dsi_display *display,
 		DSI_ERR("dfps not supported by panel\n");
 		return -EINVAL;
 	}
+
+	/*
+	 * Xiaomi's driver applies its hard-coded per-panel porches while the
+	 * DFPS modes are enumerated (curr_refresh_rate != 0); the runtime
+	 * seamless validation call (curr_refresh_rate == 0) keeps the generic
+	 * path, same as stock.
+	 */
+	if (curr_refresh_rate &&
+			dsi_display_mi_dfps_timing_override(display, adj_mode))
+		return 0;
 
 	per_ctrl_mode = *adj_mode;
 	adjust_timing_by_ctrl_count(display, &per_ctrl_mode);
@@ -5217,6 +5293,15 @@ static int dsi_display_set_mode_sub(struct dsi_display *display,
 
 	if (mode->dsi_mode_flags &
 			(DSI_MODE_FLAG_DFPS | DSI_MODE_FLAG_VRR)) {
+		/*
+		 * Xiaomi stock sends the per-refresh-rate panel command
+		 * ("dispparam-pen-<fps>hz") from sde_encoder_kickoff, i.e.
+		 * before the new timing reaches the panel.  Remember the new
+		 * rate here; dsi_display_pre_kickoff() sends it.
+		 */
+		display->mi_dfps_fps_pending = true;
+		display->mi_dfps_fps = mode->timing.refresh_rate;
+
 		display_for_each_ctrl(i, display) {
 			ctrl = &display->ctrl[i];
 
@@ -8520,6 +8605,29 @@ static int dsi_display_set_roi(struct dsi_display *display,
 	}
 
 	return rc;
+}
+
+void dsi_display_mi_dfps_kickoff_send(struct dsi_display *display)
+{
+	u32 fps;
+
+	if (!display || !display->panel || !display->panel->cur_mode ||
+	    !display->mi_dfps_fps_pending)
+		return;
+
+	fps = display->mi_dfps_fps;
+	display->mi_dfps_fps_pending = false;
+	display->mi_dfps_fps = 0;
+
+	/*
+	 * Xiaomi DFPS: send the panel's per-fps command right after the hw
+	 * kickoff (stock: sde_encoder_kickoff -> _sde_encoder_kickoff_phys ->
+	 * handle_post_kickoff -> mi_dsi_panel_match_fps_pen_setting, with
+	 * panel_lock held).
+	 */
+	dsi_panel_acquire_panel_lock(display->panel);
+	(void)dsi_panel_send_mi_dfps_fps_cmd(display->panel, fps);
+	dsi_panel_release_panel_lock(display->panel);
 }
 
 int dsi_display_pre_kickoff(struct drm_connector *connector,

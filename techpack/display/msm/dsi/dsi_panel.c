@@ -482,6 +482,72 @@ error:
 	return rc;
 }
 
+/**
+ * dsi_panel_send_mi_dfps_fps_cmd() - send Xiaomi per-fps panel command
+ * @panel:         DSI panel handle
+ * @refresh_rate:  new mode refresh rate (Hz)
+ *
+ * Ported from stock 5.10: mi_dsi_panel_match_fps_pen_setting() (0x1764e0),
+ * which sde_encoder_kickoff() calls on DFPS/VRR commits for panel ids
+ * m81_42_02_0b / m81_50_36_02_00.  For 50 Hz stock sends the 48 Hz set
+ * (the DT has no pen-50hz property).
+ *
+ * Return: 0 on success, negative error code otherwise.
+ */
+int dsi_panel_send_mi_dfps_fps_cmd(struct dsi_panel *panel, u32 refresh_rate)
+{
+	enum dsi_cmd_set_type type;
+	int rc;
+
+	if (!panel || !panel->cur_mode)
+		return -EINVAL;
+
+	switch (refresh_rate) {
+	case 144:
+		type = DSI_CMD_SET_MI_DISP_PEN_144HZ;
+		break;
+	case 120:
+		type = DSI_CMD_SET_MI_DISP_PEN_120HZ;
+		break;
+	case 90:
+		type = DSI_CMD_SET_MI_DISP_PEN_90HZ;
+		break;
+	case 60:
+		type = DSI_CMD_SET_MI_DISP_PEN_60HZ;
+		break;
+	case 50:
+	case 48:
+		type = DSI_CMD_SET_MI_DISP_PEN_48HZ;
+		break;
+	case 30:
+		type = DSI_CMD_SET_MI_DISP_PEN_30HZ;
+		break;
+	default:
+		return 0;
+	}
+
+	if (panel->cur_mode->priv_info) {
+		struct dsi_panel_cmd_set *set =
+			&panel->cur_mode->priv_info->cmd_sets[type];
+
+		if (!set->count) {
+			DSI_WARN("[%s] mi dfps %u Hz cmd set %d is EMPTY (count=0)\n",
+				 panel->name, refresh_rate, type);
+			return 0;
+		}
+		DSI_INFO("[%s] mi dfps %u Hz cmd set %d: count=%u state=%d\n",
+			 panel->name, refresh_rate, type, set->count,
+			 set->state);
+	}
+
+	rc = dsi_panel_tx_cmd_set(panel, type);
+	if (rc)
+		DSI_ERR("[%s] failed to send mi dfps %u Hz cmd set %d, rc=%d\n",
+			panel->name, refresh_rate, type, rc);
+
+	return rc;
+}
+
 static int dsi_panel_pinctrl_deinit(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -1889,6 +1955,13 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command",
 	"qcom,mdss-dsi-qsync-on-commands",
 	"qcom,mdss-dsi-qsync-off-commands",
+	"qcom,mdss-dsi-dispparam-pen-144hz-command",
+	"qcom,mdss-dsi-dispparam-pen-120hz-command",
+	"qcom,mdss-dsi-dispparam-pen-90hz-command",
+	"qcom,mdss-dsi-dispparam-pen-60hz-command",
+	"qcom,mdss-dsi-dispparam-pen-50hz-command",
+	"qcom,mdss-dsi-dispparam-pen-48hz-command",
+	"qcom,mdss-dsi-dispparam-pen-30hz-command",
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -1917,6 +1990,13 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command-state",
 	"qcom,mdss-dsi-qsync-on-commands-state",
 	"qcom,mdss-dsi-qsync-off-commands-state",
+	"qcom,mdss-dsi-dispparam-pen-144hz-command-state",
+	"qcom,mdss-dsi-dispparam-pen-120hz-command-state",
+	"qcom,mdss-dsi-dispparam-pen-90hz-command-state",
+	"qcom,mdss-dsi-dispparam-pen-60hz-command-state",
+	"qcom,mdss-dsi-dispparam-pen-50hz-command-state",
+	"qcom,mdss-dsi-dispparam-pen-48hz-command-state",
+	"qcom,mdss-dsi-dispparam-pen-30hz-command-state",
 };
 
 int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -3659,6 +3739,21 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 				"qcom,mdss-dsi-panel-physical-type", NULL);
 	if (panel_physical_type && !strcmp(panel_physical_type, "oled"))
 		panel->panel_type = DSI_DISPLAY_PANEL_TYPE_OLED;
+
+	/*
+	 * Xiaomi panel id: <0x4d3831 0x50420200> style, packed as hi32|lo32.
+	 * Used by the DFPS timing override table; optional property.
+	 */
+	{
+		u32 mi_id[2] = { 0 };
+
+		if (!utils->read_u32_array(utils->data, "mi,panel-id",
+					   mi_id, ARRAY_SIZE(mi_id))) {
+			panel->mi_panel_id = ((u64)mi_id[0] << 32) | mi_id[1];
+			DSI_INFO("mi,panel-id = 0x%llx\n", panel->mi_panel_id);
+		}
+	}
+
 	rc = dsi_panel_parse_host_config(panel);
 	if (rc) {
 		DSI_ERR("failed to parse host configuration, rc=%d\n",

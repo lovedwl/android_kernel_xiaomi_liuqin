@@ -115,6 +115,8 @@ void dsi_drm_bridge_cleanup(struct dsi_bridge *bridge);
  * @params: Parameters for kickoff-time programming
  * Returns: Zero on success
  */
+void dsi_conn_mi_dfps_kickoff(struct drm_connector *connector, void *display);
+
 int dsi_conn_pre_kickoff(struct drm_connector *connector,
 		void *display,
 		struct msm_display_kickoff_params *params);

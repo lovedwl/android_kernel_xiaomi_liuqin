@@ -296,6 +296,20 @@ enum dsi_cmd_set_type {
 	DSI_CMD_SET_POST_TIMING_SWITCH,
 	DSI_CMD_SET_QSYNC_ON,
 	DSI_CMD_SET_QSYNC_OFF,
+	/*
+	 * Xiaomi per-refresh-rate panel commands ("dispparam-pen-<fps>hz").
+	 * Stock's mi_dsi_panel_match_fps_pen_setting() sends these on DFPS
+	 * transitions (from sde_encoder_kickoff); the panel loses sync if its
+	 * frame-rate config registers (b2/b3) are not updated to match the new
+	 * timing.  See dsi_panel_send_mi_dfps_fps_cmd().
+	 */
+	DSI_CMD_SET_MI_DISP_PEN_144HZ,
+	DSI_CMD_SET_MI_DISP_PEN_120HZ,
+	DSI_CMD_SET_MI_DISP_PEN_90HZ,
+	DSI_CMD_SET_MI_DISP_PEN_60HZ,
+	DSI_CMD_SET_MI_DISP_PEN_50HZ,
+	DSI_CMD_SET_MI_DISP_PEN_48HZ,
+	DSI_CMD_SET_MI_DISP_PEN_30HZ,
 	DSI_CMD_SET_MAX
 };
 

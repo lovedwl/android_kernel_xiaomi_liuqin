@@ -213,6 +213,16 @@ struct sde_connector_ops {
 			struct msm_display_kickoff_params *params);
 
 	/**
+	 * mi_dfps_kickoff - send Xiaomi per-fps panel command at kickoff time
+	 * @connector: Pointer to drm connector structure
+	 * @display: Pointer to private display structure
+	 *
+	 * Called from sde_encoder_kickoff() right after the hw kickoff and the
+	 * phys handle_post_kickoff callbacks (stock: mi_dsi_panel_match_fps_pen_setting).
+	 */
+	void (*mi_dfps_kickoff)(struct drm_connector *connector, void *display);
+
+	/**
 	 * clk_ctrl - perform clk enable/disable on the connector
 	 * @handle: Pointer to clk handle
 	 * @type: Type of clks
