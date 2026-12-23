@@ -243,6 +243,10 @@ struct dsi_display {
 	u32 cached_clk_rate;
 	atomic_t clkrate_change_pending;
 
+	/* Xiaomi DFPS/VRR: per-fps panel command to send at next pre-kickoff */
+	bool mi_dfps_fps_pending;
+	u32 mi_dfps_fps;
+
 	struct dsi_display_clk_info clock_info;
 	struct dsi_host_config config;
 	struct dsi_lane_map lane_map;
@@ -754,6 +758,8 @@ int dsi_display_set_power(struct drm_connector *connector,
  * @params: Parameters for kickoff-time programming
  * Returns: Zero on success
  */
+void dsi_display_mi_dfps_kickoff_send(struct dsi_display *display);
+
 int dsi_display_pre_kickoff(struct drm_connector *connector,
 		struct dsi_display *display,
 		struct msm_display_kickoff_params *params);

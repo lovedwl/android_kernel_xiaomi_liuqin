@@ -4676,6 +4676,22 @@ void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
 			phys->ops.handle_post_kickoff(phys);
 	}
 
+	/*
+	 * Xiaomi DFPS: stock sends the per-refresh-rate panel command
+	 * ("dispparam-pen-<fps>hz") from sde_encoder_kickoff(), right after
+	 * _sde_encoder_kickoff_phys() and the phys post-kickoff callbacks
+	 * (mi_dsi_panel_match_fps_pen_setting), waiting for the active region
+	 * first and holding the panel lock.
+	 */
+	if (sde_enc->cur_master && sde_enc->cur_master->connector) {
+		struct sde_connector *c_conn =
+			to_sde_connector(sde_enc->cur_master->connector);
+
+		if (c_conn->ops.mi_dfps_kickoff)
+			c_conn->ops.mi_dfps_kickoff(
+				sde_enc->cur_master->connector, c_conn->display);
+	}
+
 	if (sde_enc->autorefresh_solver_disable &&
 			!_sde_encoder_is_autorefresh_enabled(sde_enc))
 		_sde_encoder_update_rsc_client(drm_enc, true);

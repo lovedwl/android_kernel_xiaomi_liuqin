@@ -1257,6 +1257,20 @@ enum drm_mode_status dsi_conn_mode_valid(struct drm_connector *connector,
 	return MODE_OK;
 }
 
+void dsi_conn_mi_dfps_kickoff(struct drm_connector *connector, void *display)
+{
+	struct drm_encoder *encoder;
+
+	if (!connector || !display)
+		return;
+
+	encoder = connector->state ? connector->state->best_encoder : NULL;
+	if (encoder)
+		(void)sde_encoder_wait_for_event(encoder, MSM_ENC_ACTIVE_REGION);
+
+	dsi_display_mi_dfps_kickoff_send(display);
+}
+
 int dsi_conn_pre_kickoff(struct drm_connector *connector,
 		void *display,
 		struct msm_display_kickoff_params *params)
@@ -1331,6 +1345,7 @@ int dsi_conn_post_kickoff(struct drm_connector *connector,
 	if (adj_mode.dsi_mode_flags & DSI_MODE_FLAG_VRR) {
 		m_ctrl = &display->ctrl[display->clk_master_idx];
 		ctrl_version = m_ctrl->ctrl->version;
+
 		rc = dsi_ctrl_timing_db_update(m_ctrl->ctrl, false);
 		if (rc) {
 			DSI_ERR("[%s] failed to dfps update  rc=%d\n",
