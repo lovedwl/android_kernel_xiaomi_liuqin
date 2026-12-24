@@ -705,6 +705,26 @@
 		};
 
 		/*
+		 * Camera supplies from the vendor FDT (regulator-pm8350c-l4 /
+		 * regulator-pm8350c-l7, phandles 0x303/0x306): cam_vana-supply
+		 * and cam_vio-supply on several sensors. Ranges from the stock
+		 * qcom,set=3 / init-voltage entries.
+		 */
+		pm8350c_l4: ldo4 {
+			regulator-name = "pm8350c_l4";
+			regulator-min-microvolt = <1620000>;
+			regulator-max-microvolt = <3300000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		pm8350c_l7: ldo7 {
+			regulator-name = "pm8350c_l7";
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3544000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		/*
 		 * The panel's iovdd. Range copied from the vendor's own
 		 * regulator-pm8350c-l2 (abl-final-fdt.dts:6179-6187,
 		 * phandle 0x301), which qcom,dsi-display-primary names as
@@ -2908,6 +2928,7 @@
 
 #include "sm8475-liuqin-sde-display.dtsi"
 #include "sm8475-liuqin-audio-vendor.dtsi"
+#include "sm8475-liuqin-camera-vendor.dtsi"
 
 /*
  * M3.x-6 fastrpc / adsprpc: the vendor drivers/char/adsprpc.c stack
