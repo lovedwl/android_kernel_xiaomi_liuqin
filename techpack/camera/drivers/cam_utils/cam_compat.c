@@ -386,7 +386,7 @@ int cam_compat_util_get_dmabuf_va(struct dma_buf *dmabuf, uintptr_t *vaddr)
 
 void cam_compat_util_put_dmabuf_va(struct dma_buf *dmabuf, void *vaddr)
 {
-	struct dma_buf_map mapping = DMA_BUF_MAP_INIT_VADDR(vaddr);
+	struct iosys_map mapping = IOSYS_MAP_INIT_VADDR(vaddr);
 
 	dma_buf_vunmap(dmabuf, &mapping);
 }
@@ -470,37 +470,18 @@ int cam_req_mgr_ordered_list_cmp(void *priv,
 
 #endif
 
-#if KERNEL_VERSION(5, 15, 0) <= LINUX_VERSION_CODE
+/*
+ * 6.12: vendor socinfo part/subpart API (socinfo_get_part_count /
+ * socinfo_get_subpart_info) does not exist in mainline; assume all camera
+ * instances (bit=0 = HW present) are available.
+ */
 int cam_get_subpart_info(uint32_t *part_info, uint32_t max_num_cam)
 {
-	int rc = 0;
-	int num_cam;
-
-	num_cam = socinfo_get_part_count(PART_CAMERA);
-	CAM_DBG(CAM_CPAS, "number of cameras: %d", num_cam);
-	if (num_cam != max_num_cam) {
-		CAM_ERR(CAM_CPAS, "Unsupported number of parts: %d", num_cam);
-		return -EINVAL;
-	}
-
-	/*
-	 * If bit value in part_info is "0" then HW is available.
-	 * If bit value in part_info is "1" then HW is unavailable.
-	 */
-	rc = socinfo_get_subpart_info(PART_CAMERA, part_info, num_cam);
-	if (rc) {
-		CAM_ERR(CAM_CPAS, "Failed while getting subpart_info, rc = %d.", rc);
-		return rc;
-	}
+	if (part_info)
+		*part_info = 0;
 
 	return 0;
 }
-#else
-int cam_get_subpart_info(uint32_t *part_info, uint32_t max_num_cam)
-{
-	return 0;
-}
-#endif
 
 #if KERNEL_VERSION(5, 18, 0) <= LINUX_VERSION_CODE
 void cam_eeprom_spi_driver_remove(struct spi_device *sdev)
