@@ -1043,6 +1043,23 @@ static struct snd_soc_dai_link msm_tdm_dai_links[] = {
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(tert_tdm_rx_0),
 	},
+	/*
+	 * Stock exposes a second (VIRT-2) PCM on the same 4x CS35L41 tertiary
+	 * TDM backend.  HyperOS's libagm_mixer_plugin only creates the
+	 * TDM-LPAIF-RX-TERTIARY-VIRT-{0,1} virtual-port mixer controls when
+	 * this VIRT-2 PCM is present in the ALSA card's PCM list.
+	 */
+	{
+		.name = "TDM-LPAIF-RX-TERTIARY-VIRT-2",
+		.stream_name = "TDM-LPAIF-RX-TERTIARY-VIRT-2",
+		.playback_only = 1,
+		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
+			SND_SOC_DPCM_TRIGGER_POST},
+		.ops = &msm_common_be_ops,
+		.ignore_suspend = 1,
+		.ignore_pmdown_time = 1,
+		SND_SOC_DAILINK_REG(tert_tdm_rx_0),
+	},
 	{
 		.name = LPASS_BE_TERT_TDM_TX_0,
 		.stream_name = LPASS_BE_TERT_TDM_TX_0,
