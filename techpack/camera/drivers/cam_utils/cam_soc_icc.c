@@ -102,10 +102,20 @@ int cam_soc_bus_client_register(struct platform_device *pdev,
 
 	bus_client->client_data = bus_client_data;
 	bus_client->common_data = common_data;
-	bus_client_data->icc_data = cam_icc_get_path(&pdev->dev,
-					bus_client->common_data->src_id,
-					bus_client->common_data->dst_id,
-					bus_client->common_data->name, use_path_name);
+	/* 6.12: mainline of_icc_get() resolves the name against dev->of_node;
+	 * the interconnect names for the bus clients live on dev_node (the
+	 * qcom,axi-port-mnoc child), not on the CPAS device.  Swap of_node
+	 * around the lookup for that call. */
+	{
+		struct device_node *old_of_node = pdev->dev.of_node;
+		if (dev_node)
+			pdev->dev.of_node = dev_node;
+		bus_client_data->icc_data = cam_icc_get_path(&pdev->dev,
+						bus_client->common_data->src_id,
+						bus_client->common_data->dst_id,
+						bus_client->common_data->name, use_path_name);
+		pdev->dev.of_node = old_of_node;
+	}
 
 	if (IS_ERR_OR_NULL(bus_client_data->icc_data)) {
 		CAM_ERR(CAM_UTIL, "failed in register bus client");

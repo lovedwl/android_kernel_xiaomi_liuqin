@@ -684,11 +684,8 @@ inline struct icc_path *cam_icc_get_path(struct device *dev,
 		src_id, dst_id, CAM_BOOL_TO_YESNO(use_path_name));
 
 #if KERNEL_VERSION(6, 5, 0) <= LINUX_VERSION_CODE
-	if (!use_path_name) {
-		CAM_ERR(CAM_UTIL, "Must use path names to get icc path handle");
-		return NULL;
-	}
-
+	/* 6.12: mainline has no ID-based icc_get(); use the interconnect name
+	 * (caller passes common_data.name from interconnect-names). */
 	return of_icc_get(dev, path_name);
 #else
 	if (use_path_name)
