@@ -31,6 +31,8 @@
 	aliases {
 		hsuart0 = &uart20;
 		serial0 = &uart7;
+		swr1 = "/soc/spf_core_platform/lpass-cdc/rx-macro@3200000/rx_swr_master";
+		swr2 = "/soc/spf_core_platform/lpass-cdc/va-macro@33F0000/va_swr_master";
 	};
 
 	chosen {
@@ -903,7 +905,7 @@
 	 * so an HDMI/DP dock gets a live AUX link. Sits next to the USB2
 	 * repeater on the same bus (vendor: fsa4480@42 on i2c@994000).
 	 */
-	typec-mux@42 {
+	audio_fsa4480: typec-mux@42 {
 		compatible = "fcs,fsa4480";
 		reg = <0x42>;
 
@@ -2905,6 +2907,7 @@
 };
 
 #include "sm8475-liuqin-sde-display.dtsi"
+#include "sm8475-liuqin-audio-vendor.dtsi"
 
 /*
  * M3.x-6 fastrpc / adsprpc: the vendor drivers/char/adsprpc.c stack

@@ -2795,7 +2795,7 @@
 				label = "lpass";
 				qcom,remote-pid = <2>;
 
-				gpr {
+				audio_gpr: gpr {
 					compatible = "qcom,gpr";
 					qcom,glink-channels = "adsp_apps";
 					qcom,domain = <GPR_DOMAIN_ID_ADSP>;
