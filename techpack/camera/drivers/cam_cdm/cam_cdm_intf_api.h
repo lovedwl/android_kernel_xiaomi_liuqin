@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _CAM_CDM_API_H_
@@ -24,6 +25,7 @@ enum cam_cdm_id {
 	CAM_CDM_IPE1,
 	CAM_CDM_BPS,
 	CAM_CDM_VFE,
+	CAM_CDM_RT,
 	CAM_CDM_MAX
 };
 
@@ -132,24 +134,27 @@ struct cam_cdm_bl_cmd {
  *
  * @flag : 1 for callback needed and 0 for no callback when this BL
  *            request is done
+ * @gen_irq_arb : enum for setting arbitration in gen_irq
  * @userdata :Input private data which will be returned as part
  *             of callback if request for this bl request in flags.
- * @cookie : Cookie if the callback is gen irq status
  * @type : type of the submitted bl cmd address.
  * @cmd_arrary_count : Input number of BL commands to be submitted to CDM
- * @gen_irq_arb : enum for setting arbitration in gen_irq
+ * @cookie : Cookie if the callback is gen irq status
  * @bl_cmd_array     : Input payload holding the BL cmd's arrary
  *                     to be sumbitted.
  *
  */
 struct cam_cdm_bl_request {
-	int flag;
+	bool flag;
+	bool gen_irq_arb;
 	void *userdata;
-	uint64_t cookie;
 	enum cam_cdm_bl_cmd_addr_type type;
 	uint32_t cmd_arrary_count;
-	bool gen_irq_arb;
-	struct cam_cdm_bl_cmd cmd[1];
+	uint64_t cookie;
+	union {
+	       struct cam_cdm_bl_cmd cmd[1];
+		__DECLARE_FLEX_ARRAY(struct cam_cdm_bl_cmd, cmd_flex);
+	};
 };
 
 /**
@@ -260,6 +265,36 @@ int cam_cdm_stream_off(uint32_t handle);
 int cam_cdm_reset_hw(uint32_t handle);
 
 /**
+ * @brief : API to publish CDM ops to HW blocks like IFE
+ *
+ * @return : CDM operations
+ *
+ */
+struct cam_cdm_utils_ops *cam_cdm_publish_ops(void);
+
+/**
+ * @brief : API to register CDM hw to platform framework.
+ * @return struct platform_device pointer on on success, or ERR_PTR() on error.
+ */
+int cam_hw_cdm_init_module(void);
+
+/**
+ * @brief : API to register CDM interface to platform framework.
+ * @return struct platform_device pointer on on success, or ERR_PTR() on error.
+ */
+int cam_cdm_intf_init_module(void);
+
+/**
+ * @brief : API to remove CDM interface from platform framework.
+ */
+void cam_cdm_intf_exit_module(void);
+
+/**
+ * @brief : API to remove CDM hw from platform framework.
+ */
+void cam_hw_cdm_exit_module(void);
+
+/**
  * @brief : API to flush previously acquired CDM,
  *          this should be only performed only if the CDM is private.
  *
@@ -305,26 +340,4 @@ int cam_cdm_detect_hang_error(uint32_t handle);
  * @return 0 on success
  */
 int cam_cdm_dump_debug_registers(uint32_t handle);
-
-/**
- * @brief : API to register CDM hw to platform framework.
- * @return struct platform_device pointer on on success, or ERR_PTR() on error.
- */
-int cam_hw_cdm_init_module(void);
-
-/**
- * @brief : API to register CDM interface to platform framework.
- * @return struct platform_device pointer on on success, or ERR_PTR() on error.
- */
-int cam_cdm_intf_init_module(void);
-
-/**
- * @brief : API to remove CDM interface from platform framework.
- */
-void cam_cdm_intf_exit_module(void);
-
-/**
- * @brief : API to remove CDM hw from platform framework.
- */
-void cam_hw_cdm_exit_module(void);
 #endif /* _CAM_CDM_API_H_ */

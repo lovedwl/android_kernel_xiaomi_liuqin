@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2017-2018, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef __CAM_SYNC_UTIL_H__
 #define __CAM_SYNC_UTIL_H__
 
 
-#include <cam_sync_api.h>
 #include "cam_sync_private.h"
 #include "cam_debug_util.h"
 
@@ -82,13 +82,14 @@ void cam_sync_util_cb_dispatch(struct work_struct *cb_dispatch_work);
 /**
  * @brief: Function to dispatch callbacks for a signaled sync object
  *
- * @sync_obj : Sync object that is signaled
- * @status   : Status of the signaled object
+ * @sync_obj    : Sync object that is signaled
+ * @status      : Status of the signaled object
+ * @evt_param   : Event paramaeter
  *
  * @return None
  */
 void cam_sync_util_dispatch_signaled_cb(int32_t sync_obj,
-	uint32_t status);
+	uint32_t status, uint32_t evt_param);
 
 /**
  * @brief: Function to send V4L event to user space
@@ -97,6 +98,7 @@ void cam_sync_util_dispatch_signaled_cb(int32_t sync_obj,
  * @param status   : Status of the event
  * @payload        : Payload that needs to be sent to user space
  * @len            : Length of the payload
+ * @evt_param      : Event Paramenter
  *
  * @return None
  */
@@ -104,7 +106,8 @@ void cam_sync_util_send_v4l2_event(uint32_t id,
 	uint32_t sync_obj,
 	int status,
 	void *payload,
-	int len);
+	int len,
+	uint32_t evt_param);
 
 /**
  * @brief: Function which gets the next state of the sync object based on the
@@ -141,5 +144,31 @@ void cam_sync_util_cleanup_children_list(struct sync_table_row *row,
  */
 void cam_sync_util_cleanup_parents_list(struct sync_table_row *row,
 	uint32_t list_clean_type, uint32_t sync_obj);
+
+/**
+ * @brief: Function to initialize wait reference count
+ * @sync_obj:           : Sync object
+ *
+ * @return 0 for success or negative error value for erros
+ */
+int cam_sync_init_wait_ref(uint32_t sync_obj);
+
+/**
+ * @brief: Function to increase wait reference count
+ * @sync_obj:           : Sync object
+ *
+ * @return 0 for sucCess or negative error value for erros
+ */
+
+int cam_sync_get_wait_ref(uint32_t sync_obj);
+
+/**
+ * @brief: Function to decrease wait reference count
+ * @sync_obj:           : Sync object
+ *
+ * @return 0 for success or negative error value for erros
+ */
+
+int cam_sync_put_wait_ref(uint32_t sync_obj);
 
 #endif /* __CAM_SYNC_UTIL_H__ */

@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only WITH Linux-syscall-note */
 /*
- * Copyright (c) 2016-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
  */
 
 #ifndef __UAPI_LINUX_CAM_REQ_MGR_H
@@ -11,7 +10,7 @@
 #include <linux/types.h>
 #include <linux/ioctl.h>
 #include <linux/media.h>
-#include "cam_defs.h"
+#include <media/cam_defs.h>
 
 #define CAM_REQ_MGR_VNODE_NAME "cam-req-mgr-devnode"
 
@@ -33,6 +32,8 @@
 #define CAM_CUSTOM_DEVICE_TYPE    (CAM_DEVICE_TYPE_BASE + 14)
 #define CAM_OPE_DEVICE_TYPE       (CAM_DEVICE_TYPE_BASE + 15)
 #define CAM_TFE_DEVICE_TYPE       (CAM_DEVICE_TYPE_BASE + 16)
+#define CAM_CRE_DEVICE_TYPE       (CAM_DEVICE_TYPE_BASE + 17)
+#define CAM_TPG_DEVICE_TYPE       (CAM_DEVICE_TYPE_BASE + 18)
 
 /* cam_req_mgr hdl info */
 #define CAM_REQ_MGR_HDL_IDX_POS           8
@@ -44,17 +45,22 @@
  * It includes both session and device handles
  */
 #define CAM_REQ_MGR_MAX_HANDLES           64
-#define CAM_REQ_MGR_MAX_HANDLES_V2        128
+#define CAM_REQ_MGR_MAX_HANDLES_V2        256
 #define MAX_LINKS_PER_SESSION             2
+
+/* Interval for cam_info_rate_limit_custom() */
+#define CAM_RATE_LIMIT_INTERVAL_5SEC 5
 
 /* V4L event type which user space will subscribe to */
 #define V4L_EVENT_CAM_REQ_MGR_EVENT       (V4L2_EVENT_PRIVATE_START + 0)
 
 /* Specific event ids to get notified in user space */
-#define V4L_EVENT_CAM_REQ_MGR_SOF            0
-#define V4L_EVENT_CAM_REQ_MGR_ERROR          1
-#define V4L_EVENT_CAM_REQ_MGR_SOF_BOOT_TS    2
-#define V4L_EVENT_CAM_REQ_MGR_CUSTOM_EVT     3
+#define V4L_EVENT_CAM_REQ_MGR_SOF                                       0
+#define V4L_EVENT_CAM_REQ_MGR_ERROR                                     1
+#define V4L_EVENT_CAM_REQ_MGR_SOF_BOOT_TS                               2
+#define V4L_EVENT_CAM_REQ_MGR_CUSTOM_EVT                                3
+#define V4L_EVENT_CAM_REQ_MGR_NODE_EVENT                                4
+#define V4L_EVENT_CAM_REQ_MGR_SOF_UNIFIED_TS                            5
 
 /* SOF Event status */
 #define CAM_REQ_MGR_SOF_EVENT_SUCCESS           0
@@ -97,13 +103,13 @@
  * @tv_usec: timestamp in micro seconds
  */
 struct cam_req_mgr_event_data {
-	int32_t   session_hdl;
-	int32_t   link_hdl;
-	int32_t   frame_id;
-	int32_t   reserved;
-	int64_t   req_id;
-	uint64_t  tv_sec;
-	uint64_t  tv_usec;
+	__s32   session_hdl;
+	__s32   link_hdl;
+	__s32   frame_id;
+	__s32   reserved;
+	__s64   req_id;
+	__u64  tv_sec;
+	__u64  tv_usec;
 };
 
 /**
@@ -113,8 +119,8 @@ struct cam_req_mgr_event_data {
  * @opcode2: CAM_REQ_MGR_DESTROY_SESSION
  */
 struct cam_req_mgr_session_info {
-	int32_t session_hdl;
-	int32_t reserved;
+	__s32 session_hdl;
+	__s32 reserved;
 };
 
 /**
@@ -126,21 +132,21 @@ struct cam_req_mgr_session_info {
  * @opcode: CAM_REQ_MGR_LINK
  */
 struct cam_req_mgr_link_info {
-	int32_t session_hdl;
-	uint32_t num_devices;
-	int32_t dev_hdls[CAM_REQ_MGR_MAX_HANDLES];
-	int32_t link_hdl;
+	__s32 session_hdl;
+	__u32 num_devices;
+	__s32 dev_hdls[CAM_REQ_MGR_MAX_HANDLES];
+	__s32 link_hdl;
 };
 
 struct cam_req_mgr_link_info_v2 {
-	int32_t session_hdl;
-	uint32_t num_devices;
-	int32_t dev_hdls[CAM_REQ_MGR_MAX_HANDLES_V2];
-	int32_t link_hdl;
+	__s32 session_hdl;
+	__u32 num_devices;
+	__s32 dev_hdls[CAM_REQ_MGR_MAX_HANDLES_V2];
+	__s32 link_hdl;
 };
 
 struct cam_req_mgr_ver_info {
-	uint32_t version;
+	__u32 version;
 	union {
 		struct cam_req_mgr_link_info link_info_v1;
 		struct cam_req_mgr_link_info_v2 link_info_v2;
@@ -153,8 +159,8 @@ struct cam_req_mgr_ver_info {
  * @opcode: CAM_REQ_MGR_UNLINK
  */
 struct cam_req_mgr_unlink_info {
-	int32_t session_hdl;
-	int32_t link_hdl;
+	__s32 session_hdl;
+	__s32 link_hdl;
 };
 
 /**
@@ -173,11 +179,11 @@ struct cam_req_mgr_unlink_info {
  * @opcode: CAM_REQ_MGR_FLUSH_REQ
  */
 struct cam_req_mgr_flush_info {
-	int32_t session_hdl;
-	int32_t link_hdl;
-	uint32_t flush_type;
-	uint32_t reserved;
-	int64_t req_id;
+	__s32 session_hdl;
+	__s32 link_hdl;
+	__u32 flush_type;
+	__u32 reserved;
+	__s64 req_id;
 };
 
 /** struct cam_req_mgr_sched_info
@@ -195,13 +201,13 @@ struct cam_req_mgr_flush_info {
  * @req_id: Input Param - Request Id from which all requests will be flushed
  */
 struct cam_req_mgr_sched_request {
-	int32_t session_hdl;
-	int32_t link_hdl;
-	int32_t bubble_enable;
-	int32_t sync_mode;
-	int32_t additional_timeout;
-	int32_t reserved;
-	int64_t req_id;
+	__s32 session_hdl;
+	__s32 link_hdl;
+	__s32 bubble_enable;
+	__s32 sync_mode;
+	__s32 additional_timeout;
+	__s32 reserved;
+	__s64 req_id;
 };
 
 /**
@@ -220,12 +226,12 @@ struct cam_req_mgr_sched_request {
  * @opcode: CAM_REQ_MGR_SYNC_MODE
  */
 struct cam_req_mgr_sync_mode {
-	int32_t session_hdl;
-	int32_t sync_mode;
-	int32_t num_links;
-	int32_t link_hdls[MAX_LINKS_PER_SESSION];
-	int32_t master_link_hdl;
-	int32_t reserved;
+	__s32 session_hdl;
+	__s32 sync_mode;
+	__s32 num_links;
+	__s32 link_hdls[MAX_LINKS_PER_SESSION];
+	__s32 master_link_hdl;
+	__s32 reserved;
 };
 
 /**
@@ -234,16 +240,20 @@ struct cam_req_mgr_sync_mode {
  * @session_hdl:         Input param - Identifier for CSL session
  * @num_links:           Input Param - Num of links
  * @reserved:            reserved field
+ * @init_timeout:        To account for INIT exposure settings (ms)
+ *                       If there is no change in exp settings
+ *                       field needs to assigned to 0ms.
  * @link_hdls:           Input Param - Links to be activated/deactivated
  *
  * @opcode: CAM_REQ_MGR_LINK_CONTROL
  */
 struct cam_req_mgr_link_control {
-	int32_t ops;
-	int32_t session_hdl;
-	int32_t num_links;
-	int32_t reserved;
-	int32_t link_hdls[MAX_LINKS_PER_SESSION];
+	__s32 ops;
+	__s32 session_hdl;
+	__s32 num_links;
+	__s32 reserved;
+	__s32 init_timeout[MAX_LINKS_PER_SESSION];
+	__s32 link_hdls[MAX_LINKS_PER_SESSION];
 };
 
 /**
@@ -282,12 +292,13 @@ struct cam_req_mgr_link_control {
 #define CAM_MEM_FLAG_CDSP_OUTPUT                (1<<12)
 #define CAM_MEM_FLAG_DISABLE_DELAYED_UNMAP      (1<<13)
 #define CAM_MEM_FLAG_KMD_DEBUG_FLAG             (1<<14)
+#define CAM_MEM_FLAG_EVA_NOPIXEL                (1<<15)
 
 
 #define CAM_MEM_MMU_MAX_HANDLE                  16
 
 /* Maximum allowed buffers in existence */
-#define CAM_MEM_BUFQ_MAX                        1024
+#define CAM_MEM_BUFQ_MAX                        2048
 
 #define CAM_MEM_MGR_SECURE_BIT_POS              15
 #define CAM_MEM_MGR_HDL_IDX_SIZE                15
@@ -338,21 +349,21 @@ struct cam_req_mgr_link_control {
  * @vaddr: virtual address pointer
  */
 struct cam_mem_alloc_out_params {
-	uint32_t buf_handle;
-	int32_t fd;
-	uint64_t vaddr;
+	__u32 buf_handle;
+	__s32 fd;
+	__u64 vaddr;
 };
 
 /**
  * struct cam_mem_map_out_params
  * @buf_handle: buffer handle
- * @reserved: reserved for future
+ * @size: size of the buffer being mapped
  * @vaddr: virtual address pointer
  */
 struct cam_mem_map_out_params {
-	uint32_t buf_handle;
-	uint32_t reserved;
-	uint64_t vaddr;
+	__u32 buf_handle;
+	__u32 size;
+	__u64 vaddr;
 };
 
 /**
@@ -366,11 +377,11 @@ struct cam_mem_map_out_params {
  */
 /* CAM_REQ_MGR_ALLOC_BUF */
 struct cam_mem_mgr_alloc_cmd {
-	uint64_t len;
-	uint64_t align;
-	int32_t mmu_hdls[CAM_MEM_MMU_MAX_HANDLE];
-	uint32_t num_hdl;
-	uint32_t flags;
+	__u64                           len;
+	__u64                           align;
+	__s32                           mmu_hdls[CAM_MEM_MMU_MAX_HANDLE];
+	__u32                           num_hdl;
+	__u32                           flags;
 	struct cam_mem_alloc_out_params out;
 };
 
@@ -386,11 +397,11 @@ struct cam_mem_mgr_alloc_cmd {
 
 /* CAM_REQ_MGR_MAP_BUF */
 struct cam_mem_mgr_map_cmd {
-	int32_t mmu_hdls[CAM_MEM_MMU_MAX_HANDLE];
-	uint32_t num_hdl;
-	uint32_t flags;
-	int32_t fd;
-	uint32_t reserved;
+	__s32                         mmu_hdls[CAM_MEM_MMU_MAX_HANDLE];
+	__u32                         num_hdl;
+	__u32                         flags;
+	__s32                         fd;
+	__u32                         reserved;
 	struct cam_mem_map_out_params out;
 };
 
@@ -401,8 +412,8 @@ struct cam_mem_mgr_map_cmd {
  */
 /* CAM_REQ_MGR_RELEASE_BUF */
 struct cam_mem_mgr_release_cmd {
-	int32_t buf_handle;
-	uint32_t reserved;
+	__s32 buf_handle;
+	__u32 reserved;
 };
 
 /**
@@ -412,8 +423,8 @@ struct cam_mem_mgr_release_cmd {
  */
 /* CAM_REQ_MGR_CACHE_OPS */
 struct cam_mem_cache_ops_cmd {
-	int32_t buf_handle;
-	uint32_t mem_cache_ops;
+	__s32 buf_handle;
+	__u32 mem_cache_ops;
 };
 
 /**
@@ -424,6 +435,7 @@ struct cam_mem_cache_ops_cmd {
  * @CAM_REQ_MGR_ERROR_TYPE_RECOVERY: Fatal error, can be recovered
  * @CAM_REQ_MGR_ERROR_TYPE_SOF_FREEZE: SOF freeze, can be recovered
  * @CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY: Full recovery, can be recovered
+ * @CAM_REQ_MGR_ERROR_TYPE_PAGE_FAULT: page fault, can be recovered
  */
 #define CAM_REQ_MGR_ERROR_TYPE_DEVICE           0
 #define CAM_REQ_MGR_ERROR_TYPE_REQUEST          1
@@ -431,6 +443,41 @@ struct cam_mem_cache_ops_cmd {
 #define CAM_REQ_MGR_ERROR_TYPE_RECOVERY         3
 #define CAM_REQ_MGR_ERROR_TYPE_SOF_FREEZE       4
 #define CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY    5
+#define CAM_REQ_MGR_ERROR_TYPE_PAGE_FAULT       6
+
+/**
+ * Request Manager : Error codes
+ * @CAM_REQ_MGR_ISP_UNREPORTED_ERROR           : No Error Code reported
+ * @CAM_REQ_MGR_LINK_STALLED_ERROR             : Unable to apply requests on link
+ * @CAM_REQ_MGR_CSID_FATAL_ERROR               : CSID FATAL Error
+ * @CAM_REQ_MGR_CSID_FIFO_OVERFLOW_ERROR       : CSID OutputFIFO Overflow
+ * @CAM_REQ_MGR_CSID_RECOVERY_OVERFLOW_ERROR   : CSID Recovery Overflow
+ * @CAM_REQ_MGR_CSID_LANE_FIFO_OVERFLOW_ERROR  : CSID Lane fifo overflow
+ * @CAM_REQ_MGR_CSID_PIXEL_COUNT_MISMATCH      : CSID Pixel Count Mismatch
+ * @CAM_REQ_MGR_CSID_RX_PKT_HDR_CORRUPTION     : Packet header received by the csid rx is corrupted
+ * @CAM_REQ_MGR_CSID_MISSING_PKT_HDR_DATA      : Lesser data received in packet header than expected
+ * @CAM_REQ_MGR_CSID_ERR_ON_SENSOR_SWITCHING   : Fatal Error encountered while switching the sensors
+ * @CAM_REQ_MGR_CSID_UNBOUNDED_FRAME           : No EOF in the frame or the frame started with eof
+ * @CAM_REQ_MGR_ICP_NO_MEMORY                  : ICP No Memory
+ * @CAM_REQ_MGR_ICP_ERROR_SYSTEM_FAILURE       : ICP system failure
+ * @CAM_REQ_MGR_CSID_MISSING_EOT               : CSID is missing EOT on one or more lanes
+ * @CAM_REQ_MGR_CSID_RX_PKT_PAYLOAD_CORRUPTION : CSID long packet payload CRC mismatch
+ */
+#define CAM_REQ_MGR_ISP_UNREPORTED_ERROR                 0
+#define CAM_REQ_MGR_LINK_STALLED_ERROR                   BIT(0)
+#define CAM_REQ_MGR_CSID_FATAL_ERROR                     BIT(1)
+#define CAM_REQ_MGR_CSID_FIFO_OVERFLOW_ERROR             BIT(2)
+#define CAM_REQ_MGR_CSID_RECOVERY_OVERFLOW_ERROR         BIT(3)
+#define CAM_REQ_MGR_CSID_LANE_FIFO_OVERFLOW_ERROR        BIT(4)
+#define CAM_REQ_MGR_CSID_PIXEL_COUNT_MISMATCH            BIT(5)
+#define CAM_REQ_MGR_CSID_RX_PKT_HDR_CORRUPTION           BIT(6)
+#define CAM_REQ_MGR_CSID_MISSING_PKT_HDR_DATA            BIT(7)
+#define CAM_REQ_MGR_CSID_ERR_ON_SENSOR_SWITCHING         BIT(8)
+#define CAM_REQ_MGR_CSID_UNBOUNDED_FRAME                 BIT(9)
+#define CAM_REQ_MGR_ICP_NO_MEMORY                        BIT(10)
+#define CAM_REQ_MGR_ICP_SYSTEM_FAILURE                   BIT(11)
+#define CAM_REQ_MGR_CSID_MISSING_EOT                     BIT(12)
+#define CAM_REQ_MGR_CSID_RX_PKT_PAYLOAD_CORRUPTION       BIT(13)
 
 /**
  * struct cam_req_mgr_error_msg
@@ -439,13 +486,16 @@ struct cam_mem_cache_ops_cmd {
  * @device_hdl: device handle
  * @linke_hdl: link_hdl
  * @resource_size: size of the resource
+ * @error_code: Error code reported by the event.
+ *              Note: This field is a bit field.
  */
 struct cam_req_mgr_error_msg {
-	uint32_t error_type;
-	uint32_t request_id;
-	int32_t device_hdl;
-	int32_t link_hdl;
-	uint64_t resource_size;
+	__u32 error_type;
+	__u32 request_id;
+	__s32 device_hdl;
+	__s32 link_hdl;
+	__u32 resource_size;
+	__u32 error_code;
 };
 
 /**
@@ -460,13 +510,46 @@ struct cam_req_mgr_error_msg {
  * @reserved: reserved
  */
 struct cam_req_mgr_frame_msg {
-	uint64_t request_id;
-	uint64_t frame_id;
-	uint64_t timestamp;
-	int32_t  link_hdl;
-	uint32_t sof_status;
-	uint32_t frame_id_meta;
-	uint32_t reserved;
+	__u64 request_id;
+	__u64 frame_id;
+	__u64 timestamp;
+	__s32 link_hdl;
+	__u32 sof_status;
+	__u32 frame_id_meta;
+	__u32 reserved;
+};
+
+/**
+ * enum cam_req_msg_timestamp_type - Identifies index of timestamps
+ *
+ * @CAM_REQ_SOF_QTIMER_TIMESTAMP:  SOF qtimer timestamp
+ * @CAM_REQ_BOOT_TIMESTAMP:        SOF boot timestamp
+ * @CAM_REQ_TIMESTAMP_TYPE:        Max enum index for timestamp type
+ *
+ */
+enum cam_req_msg_timestamp_type {
+	CAM_REQ_SOF_QTIMER_TIMESTAMP = 0,
+	CAM_REQ_BOOT_TIMESTAMP,
+	CAM_REQ_TIMESTAMP_MAX
+};
+
+/**
+ * struct cam_req_mgr_frame_msg
+ * @request_id: request id of the frame
+ * @frame_id: frame id of the frame
+ * @timestamps: array for all the supported timestamps
+ * @link_hdl: link handle associated with this message
+ * @frame_id_meta: refers to the meta for
+ *                that frame in specific usecases
+ * @reserved: reserved for future addtions and max size for structure can be 64 bytes
+ */
+struct cam_req_mgr_frame_msg_v2 {
+	__u64 request_id;
+	__u64 frame_id;
+	__u64 timestamps[CAM_REQ_TIMESTAMP_MAX];
+	__s32 link_hdl;
+	__u32 frame_id_meta;
+	__u32 reserved[4];
 };
 
 /**
@@ -479,27 +562,65 @@ struct cam_req_mgr_frame_msg {
  * @custom_data: custom data
  */
 struct cam_req_mgr_custom_msg {
-	uint32_t custom_type;
-	uint64_t request_id;
-	uint64_t frame_id;
-	uint64_t timestamp;
-	int32_t  link_hdl;
-	uint64_t custom_data;
+	__u32 custom_type;
+	__u64 request_id;
+	__u64 frame_id;
+	__u64 timestamp;
+	__s32 link_hdl;
+	__u64 custom_data;
+};
+
+/**
+ * Request Manager Node Msg Event Types
+ * @CAM_REQ_MGR_NO_EVENT                    : Event type not reported by the hardware
+ * @CAM_REQ_MGR_RETRY_EVENT                 : Retry request reported from the hardware
+ */
+#define CAM_REQ_MGR_NO_EVENT                             0
+#define CAM_REQ_MGR_RETRY_EVENT                          1
+
+/**
+ * Request Manager Node Msg Event Cause
+ * @CAM_REQ_MGR_CAUSE_UNREPORTED           : Event cause not reported by the hardware
+ * @CAM_REQ_MGR_JPEG_THUBNAIL_SIZE_ERROR   : JPEG Thumbnail encode size exceeds the threshold size
+ */
+#define CAM_REQ_MGR_CAUSE_UNREPORTED                     0
+#define CAM_REQ_MGR_JPEG_THUBNAIL_SIZE_ERROR             1
+
+/**
+* struct cam_req_mgr_node_msg
+* @device_hdl          : Device handle of the device reporting the error
+* @link_hdl            : link hdl for real time devices
+* @event_type          : Type of the event
+* @event_cause         : Cause of the event
+* @request_id          : Request id
+* @custom_data         : custom data
+* @reserved            : Reserved field
+*/
+struct cam_req_mgr_node_msg {
+	__s32 device_hdl;
+	__s32 link_hdl;
+	__u32 event_type;
+	__u32 event_cause;
+	__u64 request_id;
+	__u64 custom_data;
+	__u32 reserved[2];
 };
 
 /**
  * struct cam_req_mgr_message
  * @session_hdl: session to which the frame belongs to
  * @reserved: reserved field
- * @u: union which can either be error/frame/custom message
+ * @u: union which can either be error/frame/custom/node message
  */
 struct cam_req_mgr_message {
-	int32_t session_hdl;
-	int32_t reserved;
+	__s32 session_hdl;
+	__s32 reserved;
 	union {
 		struct cam_req_mgr_error_msg err_msg;
 		struct cam_req_mgr_frame_msg frame_msg;
+		struct cam_req_mgr_frame_msg_v2 frame_msg_v2;
 		struct cam_req_mgr_custom_msg custom_msg;
+		struct cam_req_mgr_node_msg node_msg;
 	} u;
 };
 #endif /* __UAPI_LINUX_CAM_REQ_MGR_H */
