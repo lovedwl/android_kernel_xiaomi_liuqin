@@ -313,6 +313,12 @@ static int get_mi2s_tdm_auxpcm_intf_index(const char *stream_name)
 			return PRI_MI2S_TDM_AUXPCM;
 		else if (strnstr(stream_name, "SECONDARY", strlen(stream_name)))
 			return SEC_MI2S_TDM_AUXPCM;
+		else if (strnstr(stream_name, "TERTIARY", strlen(stream_name)))
+			return TER_MI2S_TDM_AUXPCM;
+		else if (strnstr(stream_name, "QUATERNARY", strlen(stream_name)))
+			return QUAT_MI2S_TDM_AUXPCM;
+		else if (strnstr(stream_name, "QUINARY", strlen(stream_name)))
+			return QUIN_MI2S_TDM_AUXPCM;
 	}
 	pr_debug("%s: stream name %s does not match\n", __func__, stream_name);
 	return -EINVAL;
@@ -539,15 +545,26 @@ int msm_common_snd_hw_params(struct snd_pcm_substream *substream,
 				slot_width = get_slot_width(params_format(params));
 
 				if (codec_dai && codec_dai->name &&
-					strnstr(codec_dai->name, "wsa885x",
-						strlen(codec_dai->name))) {
+				    (strnstr(codec_dai->name, "wsa885x",
+					     strlen(codec_dai->name)) ||
+				     strnstr(codec_dai->name, "cs35l41",
+					     strlen(codec_dai->name)))) {
 					slots = 0x04;
 					slot_width = 32;
 				}
 
 				intf_clk_cfg.clk_id = ret;
 				intf_clk_cfg.clk_freq_in_hz = rate * slot_width * slots;
-				intf_clk_cfg.clk_attri = pdata->tdm_clk_attribute[index];
+				/*
+				 * Stock waipio/liuqin machine_dlkm.ko passes
+				 * CLOCK_ATTRIBUTE_INVERT_COUPLE_NO (0x4) to
+				 * audio_prm for TDM (0x83c: mov w9, #4); using
+				 * COUPLE_NO (0x1) causes ADSP gsl_graph_start
+				 * to reject TDM-LPAIF-RX-TERTIARY with -131.
+				 */
+				intf_clk_cfg.clk_attri = (index == TER_MI2S_TDM_AUXPCM) ?
+					CLOCK_ATTRIBUTE_INVERT_COUPLE_NO :
+					pdata->tdm_clk_attribute[index];
 				intf_clk_cfg.clk_root = 0;
 
 				if (pdata->is_audio_hw_vote_required[index]  &&
