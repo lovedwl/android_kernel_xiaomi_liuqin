@@ -85,6 +85,7 @@ camera-y := \
 	drivers/cam_utils/cam_debug_util.o \
 	drivers/cam_utils/cam_trace.o \
 	drivers/cam_utils/cam_common_util.o \
+	drivers/cam_utils/cam_vendor_stubs.o \
 	drivers/cam_utils/cam_compat.o \
 	drivers/cam_core/cam_context.o \
 	drivers/cam_core/cam_context_utils.o \

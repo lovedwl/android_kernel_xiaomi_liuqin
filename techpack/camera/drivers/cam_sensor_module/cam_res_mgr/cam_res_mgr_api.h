@@ -6,6 +6,7 @@
 #ifndef __CAM_RES_MGR_API_H__
 #define __CAM_RES_MGR_API_H__
 
+#include <linux/pinctrl/consumer.h>
 #include <linux/leds.h>
 
 /**
