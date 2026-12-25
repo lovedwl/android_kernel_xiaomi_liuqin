@@ -10,6 +10,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
 #include <linux/regulator/driver.h>
 #include <linux/regulator/machine.h>
@@ -55,10 +56,36 @@ static int genpd_regulator_is_enabled(struct regulator_dev *rdev)
 	return data->enabled ? 1 : 0;
 }
 
+static int genpd_regulator_set_mode(struct regulator_dev *rdev,
+				    unsigned int mode)
+{
+	struct genpd_regulator_data *data = rdev_get_drvdata(rdev);
+	bool hwmode;
+
+	if (mode == REGULATOR_MODE_FAST)
+		hwmode = true;
+	else if (mode == REGULATOR_MODE_NORMAL)
+		hwmode = false;
+	else
+		return -EINVAL;
+
+	return dev_pm_genpd_set_hwmode(data->dev, hwmode);
+}
+
+static unsigned int genpd_regulator_get_mode(struct regulator_dev *rdev)
+{
+	struct genpd_regulator_data *data = rdev_get_drvdata(rdev);
+
+	return dev_pm_genpd_get_hwmode(data->dev) ?
+		REGULATOR_MODE_FAST : REGULATOR_MODE_NORMAL;
+}
+
 static const struct regulator_ops genpd_regulator_ops = {
 	.enable		= genpd_regulator_enable,
 	.disable	= genpd_regulator_disable,
 	.is_enabled	= genpd_regulator_is_enabled,
+	.set_mode	= genpd_regulator_set_mode,
+	.get_mode	= genpd_regulator_get_mode,
 };
 
 static int genpd_regulator_probe(struct platform_device *pdev)
@@ -85,12 +112,17 @@ static int genpd_regulator_probe(struct platform_device *pdev)
 	data->desc.type = REGULATOR_VOLTAGE;
 	data->desc.owner = THIS_MODULE;
 	data->desc.ops = &genpd_regulator_ops;
+	if (of_property_present(dev->of_node, "vin-supply"))
+		data->desc.supply_name = "vin";
 
 	init_data = of_get_regulator_init_data(dev, dev->of_node, &data->desc);
 	if (!init_data)
 		return -ENOMEM;
 
-	init_data->constraints.valid_ops_mask |= REGULATOR_CHANGE_STATUS;
+	init_data->constraints.valid_ops_mask |=
+		REGULATOR_CHANGE_STATUS | REGULATOR_CHANGE_MODE;
+	init_data->constraints.valid_modes_mask |=
+		REGULATOR_MODE_NORMAL | REGULATOR_MODE_FAST;
 
 	ret = devm_pm_runtime_enable(dev);
 	if (ret)
