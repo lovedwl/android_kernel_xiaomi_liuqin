@@ -26,6 +26,7 @@
 #include <linux/pci.h>
 #include <linux/pinctrl/consumer.h>
 #include <linux/platform_device.h>
+#include <linux/pm.h>
 #include <linux/pm_wakeup.h>
 #include <linux/remoteproc/qcom_rproc.h>
 #include <linux/reset.h>
@@ -226,6 +227,11 @@
 /* Each tick is aux clk freq in MHz */
 #define L1SS_TIMEOUT_US_TO_TICKS(x, freq) (x * freq)
 #define L1SS_TIMEOUT_US (100000)
+#define L1SS_POLL_INTERVAL_US (1000)
+#define L1SS_POLL_TIMEOUT_US (200000)
+
+#define MSM_PCIE_PHY_SW_PWRDN		BIT(0)
+#define MSM_PCIE_PHY_REFCLK_DRV_DSBL	BIT(1)
 
 #define L23_READY_POLL_TIMEOUT (100000)
 
@@ -712,6 +718,7 @@ struct msm_pcie_dev_t {
 	bool l0s_supported;
 	bool l1_supported;
 	bool l1ss_supported;
+	bool apss_based_l1ss_sleep;
 	bool l1_1_pcipm_supported;
 	bool l1_2_pcipm_supported;
 	bool l1_1_aspm_supported;
@@ -772,6 +779,7 @@ struct msm_pcie_dev_t {
 	ulong ep_fatal_counter;
 	uint64_t l23_rdy_poll_timeout;
 	bool suspending;
+	bool l1ss_pm_suspended;
 	ulong wake_counter;
 	struct list_head enum_ep_list;
 	struct list_head susp_ep_list;
@@ -1048,6 +1056,8 @@ static void msm_pcie_check_l1ss_support_all(struct msm_pcie_dev_t *dev);
 static void msm_pcie_config_link_pm(struct msm_pcie_dev_t *dev, bool enable);
 static int msm_pcie_set_link_width(struct msm_pcie_dev_t *pcie_dev,
 				   u16 target_link_width);
+static int msm_pcie_pm_suspend_noirq(struct device *dev);
+static int msm_pcie_pm_resume_noirq(struct device *dev);
 
 static u32 msm_pcie_reg_copy(struct msm_pcie_dev_t *dev,
 		u8 *buf, u32 size, u8 reg_len,
@@ -3028,6 +3038,41 @@ static void msm_pcie_vreg_deinit(struct msm_pcie_dev_t *dev)
 	}
 
 	PCIE_DBG(dev, "RC%d: exit\n", dev->rc_idx);
+}
+
+/*
+ * Analog-rail helpers for the system-suspend noirq fast path (see
+ * msm_pcie_pm_suspend_noirq()/msm_pcie_pm_resume_noirq()).  vreg-3p3 is
+ * left on (matches the stock pci-msm driver's analog-rail handling).
+ */
+static void msm_pcie_vreg_deinit_analog_rails(struct msm_pcie_dev_t *dev)
+{
+	int i;
+
+	for (i = MSM_PCIE_MAX_VREG - 1; i >= 0; i--) {
+		if (!dev->vreg[i].hdl)
+			continue;
+		if (!strcmp(dev->vreg[i].name, "vreg-3p3"))
+			continue;
+		regulator_disable(dev->vreg[i].hdl);
+	}
+}
+
+static void msm_pcie_vreg_init_analog_rails(struct msm_pcie_dev_t *dev)
+{
+	int i, rc;
+
+	for (i = 0; i < MSM_PCIE_MAX_VREG; i++) {
+		if (!dev->vreg[i].hdl)
+			continue;
+		if (!strcmp(dev->vreg[i].name, "vreg-3p3"))
+			continue;
+		rc = regulator_enable(dev->vreg[i].hdl);
+		if (rc)
+			PCIE_ERR(dev,
+				 "PCIe: RC%d can't enable regulator %s: %d\n",
+				 dev->rc_idx, dev->vreg[i].name, rc);
+	}
 }
 
 static int msm_pcie_clk_init(struct msm_pcie_dev_t *dev)
@@ -5737,6 +5782,9 @@ static int msm_pcie_probe(struct platform_device *pdev)
 	PCIE_DBG(pcie_dev, "L1ss is %s supported.\n", pcie_dev->l1ss_supported ?
 		"" : "not");
 
+	pcie_dev->apss_based_l1ss_sleep = of_property_read_bool(of_node,
+					"qcom,apss-based-l1ss-sleep");
+
 	pcie_dev->l1_1_aspm_supported = pcie_dev->l1ss_supported;
 	pcie_dev->l1_2_aspm_supported = pcie_dev->l1ss_supported;
 	pcie_dev->l1_1_pcipm_supported = pcie_dev->l1ss_supported;
@@ -6529,12 +6577,18 @@ static const struct of_device_id msm_pcie_match[] = {
 	{}
 };
 
+static const struct dev_pm_ops msm_pcie_pm_ops = {
+	.suspend_noirq = msm_pcie_pm_suspend_noirq,
+	.resume_noirq = msm_pcie_pm_resume_noirq,
+};
+
 static struct platform_driver msm_pcie_driver = {
 	.probe	= msm_pcie_probe,
 	.remove	= msm_pcie_remove,
 	.driver	= {
 		.name		= "pci-msm",
 		.of_match_table	= msm_pcie_match,
+		.pm		= &msm_pcie_pm_ops,
 	},
 };
 
@@ -7162,6 +7216,203 @@ static void msm_pcie_fixup_resume_early(struct pci_dev *dev)
 }
 DECLARE_PCI_FIXUP_RESUME_EARLY(PCIE_VENDOR_ID_QCOM, PCI_ANY_ID,
 				 msm_pcie_fixup_resume_early);
+
+/*
+ * System-suspend noirq fast path, ported from the stock pci-msm driver
+ * (msm_pcie_pm_suspend_noirq @0x2b230 / msm_pcie_pm_resume_noirq @0x2b68c).
+ *
+ * When the link is parked in L1ss (not a full link disable), tear down its
+ * clocks/analog rails while the link stays in L1ss, and restore them on
+ * resume.  If the link did not enter L1ss this is a no-op (full suspend is
+ * handled by msm_pcie_fixup_suspend()/msm_pcie_pm_suspend()).
+ */
+static int msm_pcie_pm_suspend_noirq(struct device *dev)
+{
+	struct msm_pcie_dev_t *pcie_dev = dev_get_drvdata(dev);
+	struct msm_pcie_clk_info_t *clk_info;
+	u32 val;
+	unsigned long irqsave_flags;
+	int ret_l1ss, i;
+
+	if (!pcie_dev)
+		return 0;
+
+	PCIE_DBG(pcie_dev, "RC%d: entry\n", pcie_dev->rc_idx);
+
+	mutex_lock(&pcie_dev->recovery_lock);
+
+	if (!pcie_dev->enumerated || !pcie_dev->power_on ||
+	    !pcie_dev->apss_based_l1ss_sleep)
+		goto out;
+
+	/* Wait up to 200 ms for the link to enter L1ss. */
+	ret_l1ss = readl_poll_timeout((pcie_dev->parf + PCIE20_PARF_PM_STTS),
+				      val, (val & BIT(8)),
+				      L1SS_POLL_INTERVAL_US,
+				      L1SS_POLL_TIMEOUT_US);
+	if (ret_l1ss) {
+		PCIE_INFO(pcie_dev, "RC%d: Link is not in L1ss\n",
+			  pcie_dev->rc_idx);
+		goto out;
+	}
+
+	PCIE_DBG(pcie_dev, "RC%d: Link is in L1ss\n", pcie_dev->rc_idx);
+
+	/* Keep the device in power off state */
+	pcie_dev->power_on = false;
+	/* Set flag to indicate client has suspended */
+	pcie_dev->user_suspend = true;
+	/* Set flag to indicate device has suspended */
+	spin_lock_irqsave(&pcie_dev->irq_lock, irqsave_flags);
+	pcie_dev->suspending = true;
+	spin_unlock_irqrestore(&pcie_dev->irq_lock, irqsave_flags);
+
+	pcie_dev->l1ss_pm_suspended = true;
+	spin_lock_irqsave(&pcie_dev->cfg_lock, pcie_dev->irqsave_flags);
+	pcie_dev->cfg_access = false;
+	spin_unlock_irqrestore(&pcie_dev->cfg_lock, pcie_dev->irqsave_flags);
+
+	if (!pcie_dev->lpi_enable)
+		msm_msi_config_access(dev_get_msi_domain(&pcie_dev->dev->dev),
+				      false);
+
+	msm_pcie_write_reg(pcie_dev->parf, PCIE20_PARF_CLKREQ_OVERRIDE,
+			   PCIE20_PARF_CLKREQ_IN_ENABLE |
+			   PCIE20_PARF_CLKREQ_IN_VALUE);
+
+	if (pcie_dev->use_pinctrl && pcie_dev->pins_sleep)
+		pinctrl_select_state(pcie_dev->pinctrl, pcie_dev->pins_sleep);
+
+	/* park the PCIe PHY in power down mode */
+	if (pcie_dev->phy_power_down_offset)
+		msm_pcie_write_reg(pcie_dev->phy,
+				   pcie_dev->phy_power_down_offset, 0);
+
+	clk_info = pcie_dev->clk;
+	for (i = 0; i < MSM_PCIE_MAX_CLK; i++, clk_info++) {
+		if (clk_info->hdl)
+			clk_disable_unprepare(clk_info->hdl);
+	}
+
+	if (pcie_dev->icc_path)
+		icc_set_bw(pcie_dev->icc_path, 0, 0);
+
+	if (pcie_dev->pipe_clk_mux && pcie_dev->ref_clk_src)
+		clk_set_parent(pcie_dev->pipe_clk_mux, pcie_dev->ref_clk_src);
+	if (pcie_dev->phy_aux_clk_mux && pcie_dev->ref_clk_src)
+		clk_set_parent(pcie_dev->phy_aux_clk_mux, pcie_dev->ref_clk_src);
+
+	regulator_disable(pcie_dev->gdsc);
+	msm_pcie_pipe_clk_deinit(pcie_dev);
+	msm_pcie_vreg_deinit_analog_rails(pcie_dev);
+
+out:
+	mutex_unlock(&pcie_dev->recovery_lock);
+	PCIE_DBG(pcie_dev, "RC%d: exit\n", pcie_dev->rc_idx);
+	return 0;
+}
+
+static int msm_pcie_pm_resume_noirq(struct device *dev)
+{
+	struct msm_pcie_dev_t *pcie_dev = dev_get_drvdata(dev);
+	struct msm_pcie_clk_info_t *clk_info;
+	unsigned long irqsave_flags;
+	int i, ret = 0;
+
+	if (!pcie_dev)
+		return 0;
+
+	PCIE_DBG(pcie_dev, "RC%d: entry\n", pcie_dev->rc_idx);
+
+	mutex_lock(&pcie_dev->recovery_lock);
+
+	if (!pcie_dev->enumerated || pcie_dev->power_on ||
+	    !pcie_dev->apss_based_l1ss_sleep || !pcie_dev->l1ss_pm_suspended)
+		goto out;
+
+	msm_pcie_vreg_init_analog_rails(pcie_dev);
+
+	ret = regulator_enable(pcie_dev->gdsc);
+	if (ret) {
+		PCIE_ERR(pcie_dev, "PCIe: RC%d: fail to enable GDSC-CORE (%d)\n",
+			 pcie_dev->rc_idx, ret);
+		msm_pcie_vreg_deinit_analog_rails(pcie_dev);
+		goto out;
+	}
+
+	if (pcie_dev->pipe_clk_mux && pcie_dev->pipe_clk_ext_src)
+		clk_set_parent(pcie_dev->pipe_clk_mux,
+			       pcie_dev->pipe_clk_ext_src);
+	if (pcie_dev->phy_aux_clk_mux && pcie_dev->phy_aux_clk_ext_src)
+		clk_set_parent(pcie_dev->phy_aux_clk_mux,
+			       pcie_dev->phy_aux_clk_ext_src);
+
+	if (pcie_dev->icc_path) {
+		ret = icc_set_bw(pcie_dev->icc_path, ICC_AVG_BW, ICC_PEAK_BW);
+		if (ret) {
+			PCIE_ERR(pcie_dev,
+				 "PCIe: RC%d: failed to set ICC path vote. ret %d\n",
+				 pcie_dev->rc_idx, ret);
+			regulator_disable(pcie_dev->gdsc);
+			msm_pcie_vreg_deinit_analog_rails(pcie_dev);
+			goto out;
+		}
+	}
+
+	clk_info = pcie_dev->clk;
+	for (i = 0; i < MSM_PCIE_MAX_CLK; i++, clk_info++) {
+		if (clk_info->hdl) {
+			clk_prepare(clk_info->hdl);
+			clk_enable(clk_info->hdl);
+		}
+	}
+	clk_info = pcie_dev->pipeclk;
+	for (i = 0; i < MSM_PCIE_MAX_PIPE_CLK; i++, clk_info++) {
+		if (clk_info->hdl) {
+			clk_prepare(clk_info->hdl);
+			clk_enable(clk_info->hdl);
+		}
+	}
+
+	/* Bring back PCIe PHY from power down */
+	if (pcie_dev->phy_power_down_offset)
+		msm_pcie_write_reg(pcie_dev->phy,
+				   pcie_dev->phy_power_down_offset,
+				   MSM_PCIE_PHY_SW_PWRDN |
+				   MSM_PCIE_PHY_REFCLK_DRV_DSBL);
+
+	/* Disable the clkreq override functionality */
+	msm_pcie_write_reg(pcie_dev->parf, PCIE20_PARF_CLKREQ_OVERRIDE, 0x0);
+
+	if (pcie_dev->use_pinctrl && pcie_dev->pins_default)
+		pinctrl_select_state(pcie_dev->pinctrl, pcie_dev->pins_default);
+
+	/* Keep the device in power on state */
+	pcie_dev->power_on = true;
+
+	/* Clear flag to indicate client has resumed */
+	pcie_dev->user_suspend = false;
+
+	/* Clear flag to indicate device has resumed */
+	spin_lock_irqsave(&pcie_dev->irq_lock, irqsave_flags);
+	pcie_dev->suspending = false;
+	spin_unlock_irqrestore(&pcie_dev->irq_lock, irqsave_flags);
+
+	pcie_dev->l1ss_pm_suspended = false;
+
+	spin_lock_irqsave(&pcie_dev->cfg_lock, pcie_dev->irqsave_flags);
+	pcie_dev->cfg_access = true;
+	spin_unlock_irqrestore(&pcie_dev->cfg_lock, pcie_dev->irqsave_flags);
+
+	if (!pcie_dev->lpi_enable)
+		msm_msi_config_access(dev_get_msi_domain(&pcie_dev->dev->dev),
+				      true);
+
+out:
+	mutex_unlock(&pcie_dev->recovery_lock);
+	PCIE_DBG(pcie_dev, "RC%d: exit\n", pcie_dev->rc_idx);
+	return ret;
+}
 
 static int msm_pcie_drv_send_rpmsg(struct msm_pcie_dev_t *pcie_dev,
 				   struct msm_pcie_drv_msg *msg)
