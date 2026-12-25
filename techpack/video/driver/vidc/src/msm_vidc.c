@@ -802,7 +802,7 @@ int msm_vidc_dqevent(void *instance, struct v4l2_event *event)
 }
 EXPORT_SYMBOL(msm_vidc_dqevent);
 
-void *msm_vidc_open(void *vidc_core, u32 session_type)
+void *msm_vidc_open(void *vidc_core, u32 session_type, struct file *filp)
 {
 	int rc = 0;
 	struct msm_vidc_inst *inst = NULL;
@@ -924,7 +924,7 @@ void *msm_vidc_open(void *vidc_core, u32 session_type)
 	if (rc)
 		goto error;
 
-	rc = msm_vidc_event_queue_init(inst);
+	rc = msm_vidc_event_queue_init(inst, filp);
 	if (rc)
 		goto error;
 
@@ -953,12 +953,12 @@ void *msm_vidc_open(void *vidc_core, u32 session_type)
 	return inst;
 
 error:
-	msm_vidc_close(inst);
+	msm_vidc_close(inst, filp);
 	return NULL;
 }
 EXPORT_SYMBOL(msm_vidc_open);
 
-int msm_vidc_close(void *instance)
+int msm_vidc_close(void *instance, struct file *filp)
 {
 	int rc = 0;
 	struct msm_vidc_inst *inst = instance;
@@ -979,6 +979,8 @@ int msm_vidc_close(void *instance)
 	msm_vidc_remove_session(inst);
 	msm_vidc_destroy_buffers(inst);
 	inst_unlock(inst, __func__);
+	if (inst->event_handler.vdev)
+		v4l2_fh_del(&inst->event_handler, filp);
 	cancel_response_work_sync(inst);
 	cancel_stability_work_sync(inst);
 	cancel_stats_work_sync(inst);

@@ -111,12 +111,12 @@ KBUILD_CPPFLAGS += $(CDEFINES)
 
 # Currently, for versions of gcc which support it, the kernel Makefile
 # is disabling the maybe-uninitialized warning.  Re-enable it for the
-# AUDIO driver.  Note that we must use EXTRA_CFLAGS here so that it
+# AUDIO driver.  Note that we must use ccflags-y here so that it
 # will override the kernel settings.
 ifeq ($(call cc-option-yn, -Wmaybe-uninitialized),y)
 ccflags-y += -Wmaybe-uninitialized
 endif
-#EXTRA_CFLAGS += -Wmissing-prototypes
+#ccflags-y += -Wmissing-prototypes
 
 ifeq ($(call cc-option-yn, -Wheader-guard),y)
 ccflags-y += -Wheader-guard

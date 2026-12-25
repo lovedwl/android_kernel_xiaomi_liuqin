@@ -9,13 +9,15 @@
 #include <linux/videodev2.h>
 #include <media/media-device.h>
 
+struct file;
+
 union msm_v4l2_cmd {
 	struct v4l2_decoder_cmd dec;
 	struct v4l2_encoder_cmd enc;
 };
 
-void *msm_vidc_open(void *core, u32 session_type);
-int msm_vidc_close(void *instance);
+void *msm_vidc_open(void *core, u32 session_type, struct file *filp);
+int msm_vidc_close(void *instance, struct file *filp);
 int msm_vidc_querycap(void *instance, struct v4l2_capability *cap);
 int msm_vidc_enum_fmt(void *instance, struct v4l2_fmtdesc *f);
 int msm_vidc_try_fmt(void *instance, struct v4l2_format *f);

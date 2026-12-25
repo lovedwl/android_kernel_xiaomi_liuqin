@@ -10,7 +10,7 @@ LINUX_INC +=    -Iinclude/linux
 INCS +=         $(COMMON_INC) \
                 $(UAPI_INC)
 
-EXTRA_CFLAGS += $(INCS)
+ccflags-y += $(INCS)
 
 CDEFINES +=     -DANI_LITTLE_BYTE_ENDIAN \
                 -DANI_LITTLE_BIT_ENDIAN \

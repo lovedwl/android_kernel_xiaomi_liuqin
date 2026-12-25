@@ -3945,7 +3945,7 @@ int msm_vidc_vb2_buffer_done(struct msm_vidc_inst *inst,
 	return 0;
 }
 
-int msm_vidc_event_queue_init(struct msm_vidc_inst *inst)
+int msm_vidc_event_queue_init(struct msm_vidc_inst *inst, struct file *filp)
 {
 	int rc = 0;
 	int index;
@@ -3965,7 +3965,7 @@ int msm_vidc_event_queue_init(struct msm_vidc_inst *inst)
 		return -EINVAL;
 
 	v4l2_fh_init(&inst->event_handler, &core->vdev[index].vdev);
-	v4l2_fh_add(&inst->event_handler);
+	v4l2_fh_add(&inst->event_handler, filp);
 
 	return rc;
 }
@@ -3985,7 +3985,6 @@ int msm_vidc_event_queue_deinit(struct msm_vidc_inst *inst)
 		return 0;
 	}
 
-	v4l2_fh_del(&inst->event_handler);
 	v4l2_fh_exit(&inst->event_handler);
 
 	return rc;

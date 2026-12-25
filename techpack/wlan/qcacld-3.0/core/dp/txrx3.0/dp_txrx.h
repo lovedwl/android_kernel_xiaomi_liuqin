@@ -25,6 +25,7 @@
 #include <qdf_trace.h>
 #include <cdp_txrx_cmn_struct.h>
 #include <cdp_txrx_cmn.h>
+#include <net/gro.h>
 
 /**
  * struct dp_txrx_config - dp txrx configuration passed to dp txrx modules
@@ -68,10 +69,10 @@ static inline void dp_rx_napi_gro_flush(struct napi_struct *napi,
 		if (flush_code != DP_RX_GRO_LOW_TPUT_FLUSH)
 			napi_gro_flush(napi, false);
 
-		if (napi->rx_count) {
-			netif_receive_skb_list(&napi->rx_list);
-			qdf_init_list_head(&napi->rx_list);
-			napi->rx_count = 0;
+		if (napi->gro.rx_count) {
+			netif_receive_skb_list(&napi->gro.rx_list);
+			qdf_init_list_head(&napi->gro.rx_list);
+			napi->gro.rx_count = 0;
 		}
 	}
 }

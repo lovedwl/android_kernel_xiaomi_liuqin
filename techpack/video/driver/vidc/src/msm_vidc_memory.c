@@ -21,7 +21,7 @@
 #include "msm_vidc_events.h"
 
 #if (KERNEL_VERSION(5, 16, 0) <= LINUX_VERSION_CODE)
-	MODULE_IMPORT_NS(DMA_BUF);
+	MODULE_IMPORT_NS("DMA_BUF");
 #endif
 
 struct msm_vidc_buf_region_name {

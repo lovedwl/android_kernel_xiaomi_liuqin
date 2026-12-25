@@ -31,6 +31,7 @@
 #include <linux/mm.h>
 #include <linux/errno.h>
 #include <linux/average.h>
+#include <linux/hex.h>
 
 #include <linux/random.h>
 #include <linux/io.h>

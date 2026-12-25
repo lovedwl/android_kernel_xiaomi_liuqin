@@ -4118,7 +4118,7 @@ static int lpass_cdc_wsa_macro_probe(struct platform_device *pdev)
 		}
 		wsa_priv->tcdev = devm_thermal_of_cooling_device_register(
 						&pdev->dev,
-						wsa_priv->dev->of_node,
+						0,
 						"wsa", wsa_priv,
 						&wsa_cooling_ops);
 		if (IS_ERR(wsa_priv->tcdev)) {
