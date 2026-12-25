@@ -680,6 +680,7 @@ static int iommu_dma_init_domain(struct iommu_domain *domain, struct device *dev
 	u32 win[2];
 	struct iova_domain *iovad;
 	int ret;
+	bool win_ok = false;
 
 	if (!cookie || cookie->type != IOMMU_DMA_IOVA_COOKIE)
 		return -EINVAL;
@@ -698,6 +699,11 @@ static int iommu_dma_init_domain(struct iommu_domain *domain, struct device *dev
 	 * mhi_ctrl->iova_start/iova_stop = smmu_iova_start/len) and goes to
 	 * SYS_ERR when the rings/BHIE tables live outside of it, so honour the
 	 * window here.
+	 *
+	 * Video context-bank child nodes (msm_vidc) put the same property
+	 * directly on dev->of_node without a qcom,iommu-group phandle.  The
+	 * Venus firmware is told those address ranges via
+	 * qcom_scm_mem_protect_video_var() and faults if IOVAs land outside.
 	 */
 	grp = of_parse_phandle(dev->of_node, "qcom,iommu-group", 0);
 	if (grp) {
@@ -706,10 +712,20 @@ static int iommu_dma_init_domain(struct iommu_domain *domain, struct device *dev
 			domain->geometry.aperture_start = win[0];
 			domain->geometry.aperture_end = (u64)win[0] + win[1] - 1;
 			domain->geometry.force_aperture = true;
+			win_ok = true;
 			dev_info(dev, "iommu-dma: IOVA window %#x-%#llx\n",
 				 win[0], (u64)win[0] + win[1] - 1);
 		}
 		of_node_put(grp);
+	}
+	if (!win_ok && dev->of_node &&
+	    !of_property_read_u32_array(dev->of_node, "qcom,iommu-dma-addr-pool",
+					win, ARRAY_SIZE(win))) {
+		domain->geometry.aperture_start = win[0];
+		domain->geometry.aperture_end = (u64)win[0] + win[1] - 1;
+		domain->geometry.force_aperture = true;
+		dev_info(dev, "iommu-dma: IOVA window %#x-%#llx\n",
+			 win[0], (u64)win[0] + win[1] - 1);
 	}
 
 	/* Check the domain allows at least some access to the device... */
