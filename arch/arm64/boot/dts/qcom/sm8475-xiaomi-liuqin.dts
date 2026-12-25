@@ -312,6 +312,14 @@
 			no-map;
 		};
 
+		cdsp_eva_mem: cdsp_eva_region {
+			compatible = "shared-dma-pool";
+			alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
+			reusable;
+			alignment = <0x0 0x400000>;
+			size = <0x0 0x400000>;
+		};
+
 		/*
 		 * With record-size=0, pstore never allocates dmesg crash-record
 		 * zones and /sys/fs/pstore ends up with no dmesg-ramoops-* files.
@@ -2653,6 +2661,135 @@
 		iommus = <&apps_smmu 0x2183 0x400>;
 		label = "venus_sec_pixel";
 		compatible = "qcom,msm-vidc,context-bank";
+	};
+};
+
+/* Vendor EVA / CVP hardware accelerator (msm-eva.ko, /dev/cvp) for CamX EVANode. */
+/ {
+	cvp_mxc_voter: regulator-cvp-mxc-voter {
+		compatible = "qcom,genpd-regulator";
+		regulator-name = "cvp_mxc_voter";
+		power-domains = <&rpmhpd RPMHPD_MXC>;
+		required-opps = <&rpmhpd_opp_turbo_l1>;
+	};
+
+	cvp_mmcx_voter: regulator-cvp-mmcx-voter {
+		compatible = "qcom,genpd-regulator";
+		regulator-name = "cvp_mmcx_voter";
+		power-domains = <&rpmhpd RPMHPD_MMCX>;
+		required-opps = <&rpmhpd_opp_turbo_l1>;
+		vin-supply = <&cvp_mxc_voter>;
+	};
+
+	video_cc_mvs1c_gdsc_reg: regulator-video-cc-mvs1c-gdsc {
+		compatible = "qcom,genpd-regulator";
+		regulator-name = "video_cc_mvs1c_gdsc";
+		power-domains = <&videocc VIDEO_CC_MVS1C_GDSC>;
+		vin-supply = <&cvp_mmcx_voter>;
+	};
+
+	video_cc_mvs1_gdsc_reg: regulator-video-cc-mvs1-gdsc {
+		compatible = "qcom,genpd-regulator";
+		regulator-name = "video_cc_mvs1_gdsc";
+		power-domains = <&videocc VIDEO_CC_MVS1_GDSC>;
+		qcom,support-hw-trigger;
+	};
+};
+
+&soc {
+	msm_cvp: qcom,cvp@ab00000 {
+		compatible = "qcom,msm-cvp", "qcom,waipio-cvp";
+		reg = <0x0 0x0ab00000 0x0 0x100000>;
+		interrupts = <GIC_SPI 234 IRQ_TYPE_LEVEL_HIGH>;
+		status = "okay";
+
+		cvp,firmware-name = "evass";
+		memory-region = <&cvp_mem>;
+		pas-id = <0x1a>;
+		qcom,gcc-reg = <0x110000 0x40000>;
+		qcom,ipcc-reg = <0x400000 0x100000>;
+		qcom,reg-presets = <0xb0088 0x00>;
+		cache-slice-names = "cvp";
+
+		cvp-supply = <&video_cc_mvs1c_gdsc_reg>;
+		cvp-core-supply = <&video_cc_mvs1_gdsc_reg>;
+
+		resets = <&gcc GCC_VIDEO_AXI1_CLK_ARES>,
+			 <&videocc VIDEO_CC_MVS1C_CLK_ARES>;
+		reset-names = "cvp_axi_reset", "cvp_core_reset";
+		reset-power-status = <0x02 0x02>;
+
+		qcom,allowed-clock-rates = <0x14dc9380 0x1ad27480 0x1dcd6500 0x20c85580>;
+		qcom,clock-configs = <0x00 0x00 0x00 0x01>;
+		qcom,proxy-clock-names = "gcc_video_axi1", "cvp_clk",
+					 "core_clk", "video_cc_mvs1_clk_src";
+		clocks = <&gcc GCC_VIDEO_AXI1_CLK>,
+			 <&videocc VIDEO_CC_MVS1C_CLK>,
+			 <&videocc VIDEO_CC_MVS1_CLK>,
+			 <&videocc VIDEO_CC_MVS1_CLK_SRC>;
+		clock-ids = <GCC_VIDEO_AXI1_CLK VIDEO_CC_MVS1C_CLK
+			     VIDEO_CC_MVS1_CLK VIDEO_CC_MVS1_CLK_SRC>;
+		clock-names = "gcc_video_axi1", "cvp_clk",
+			      "core_clk", "video_cc_mvs1_clk_src";
+
+		interconnects = <&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ACTIVE_ONLY
+				 &config_noc SLAVE_VENUS_CFG QCOM_ICC_TAG_ACTIVE_ONLY>,
+				<&mmss_noc MASTER_VIDEO_CV_PROC QCOM_ICC_TAG_ALWAYS
+				 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
+		interconnect-names = "cvp-cnoc", "cvp-ddr";
+
+		cvp_cnoc {
+			compatible = "qcom,msm-cvp,bus";
+			label = "cvp-cnoc";
+			qcom,bus-master = <0x02>;
+			qcom,bus-slave = <0x22b>;
+			qcom,bus-governor = "performance";
+			qcom,bus-range-kbps = <0x3e8 0x3e8>;
+		};
+
+		cvp_bus_ddr {
+			compatible = "qcom,msm-cvp,bus";
+			label = "cvp-ddr";
+			qcom,bus-master = <0x26>;
+			qcom,bus-slave = <0x200>;
+			qcom,bus-governor = "performance";
+			qcom,bus-range-kbps = <0x3e8 0x63af88>;
+		};
+
+		cvp_non_secure_cb {
+			compatible = "qcom,msm-cvp,context-bank";
+			label = "cvp_hlos";
+			iommus = <&apps_smmu 0x21a0 0x400>;
+			buffer-types = <0xfff>;
+			dma-coherent;
+			qcom,iommu-faults = "non-fatal";
+			qcom,iommu-dma-addr-pool = <0x4b000000 0x90000000>;
+		};
+
+		cvp_secure_nonpixel_cb {
+			compatible = "qcom,msm-cvp,context-bank";
+			label = "cvp_sec_nonpixel";
+			iommus = <&apps_smmu 0x21a4 0x400>;
+			buffer-types = <0x741>;
+			qcom,iommu-faults = "non-fatal";
+			qcom,iommu-dma-addr-pool = <0x1000000 0x25800000>;
+			qcom,iommu-vmid = <0x0b>;
+		};
+
+		cvp_secure_pixel_cb {
+			compatible = "qcom,msm-cvp,context-bank";
+			label = "cvp_sec_pixel";
+			iommus = <&apps_smmu 0x21a3 0x400>;
+			buffer-types = <0x106>;
+			qcom,iommu-faults = "non-fatal";
+			qcom,iommu-dma-addr-pool = <0x26800000 0x24800000>;
+			qcom,iommu-vmid = <0x0a>;
+		};
+
+		qcom,msm-cvp,mem_cdsp {
+			compatible = "qcom,msm-cvp,mem-cdsp";
+			memory-region = <&cdsp_eva_mem>;
+		};
 	};
 };
 

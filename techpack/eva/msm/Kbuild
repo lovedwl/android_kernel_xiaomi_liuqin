@@ -4,9 +4,9 @@ LINUXINCLUDE    += -I$(EVA_ROOT)/include \
 
 ccflags-y += -I$(srctree)/drivers/media/platform/msm/synx/
 
-# add flag to compile mmrm actual implementatio instead of stub version.
-# to follow up with mmrm team if techpack users need to define this for long term?
-KBUILD_CPPFLAGS += -DCONFIG_MSM_MMRM
+# Use inline msm_mmrm.h stubs (scaling unsupported -> direct clk_set_rate)
+# unless an out-of-tree msm-mmrm provider module is present.
+# KBUILD_CPPFLAGS += -DCONFIG_MSM_MMRM
 
 # ported from Android.mk
 $(info within KBUILD file KBUILD_EXTRA_SYMBOLS = $(KBUILD_EXTRA_SYMBOLS))
