@@ -1253,11 +1253,11 @@ end:
 	return pdc;
 }
 
-static int cnss_aop_set_vreg_param(struct cnss_plat_data *plat_priv,
-				   const char *vreg_name,
-				   enum cnss_aop_vreg_param param,
-				   enum cnss_aop_tcs_seq_param seq_param,
-				   int val)
+int cnss_aop_set_vreg_param(struct cnss_plat_data *plat_priv,
+			    const char *vreg_name,
+			    enum cnss_aop_vreg_param param,
+			    enum cnss_aop_tcs_seq_param seq_param,
+			    int val)
 {
 	char msg[CNSS_MBOX_MSG_MAX_LEN];
 	static const char * const aop_vreg_param_str[] = {
@@ -1279,6 +1279,7 @@ static int cnss_aop_set_vreg_param(struct cnss_plat_data *plat_priv,
 
 	return cnss_aop_send_msg(plat_priv, msg);
 }
+EXPORT_SYMBOL(cnss_aop_set_vreg_param);
 #else
 int cnss_aop_mbox_init(struct cnss_plat_data *plat_priv)
 {
@@ -1295,14 +1296,15 @@ int cnss_aop_pdc_reconfig(struct cnss_plat_data *plat_priv)
 	return 0;
 }
 
-static int cnss_aop_set_vreg_param(struct cnss_plat_data *plat_priv,
-				   const char *vreg_name,
-				   enum cnss_aop_vreg_param param,
-				   enum cnss_aop_tcs_seq_param seq_param,
-				   int val)
+int cnss_aop_set_vreg_param(struct cnss_plat_data *plat_priv,
+			    const char *vreg_name,
+			    enum cnss_aop_vreg_param param,
+			    enum cnss_aop_tcs_seq_param seq_param,
+			    int val)
 {
 	return 0;
 }
+EXPORT_SYMBOL(cnss_aop_set_vreg_param);
 #endif
 
 void cnss_power_misc_params_init(struct cnss_plat_data *plat_priv)
