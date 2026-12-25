@@ -7,6 +7,7 @@
 #include <linux/rpmsg.h>
 #include <linux/of_platform.h>
 #include <linux/of_fdt.h>
+#include <linux/firmware/qcom/qcom_scm.h>
 #include <soc/qcom/secure_buffer.h>
 #include "msm_cvp_core.h"
 #include "msm_cvp.h"
@@ -136,13 +137,46 @@ exit:
 	return rc;
 }
 
+/*
+ * 6.12 port: CONFIG_QCOM_SECURE_BUFFER does not exist in this tree, so
+ * <soc/qcom/secure_buffer.h>'s hyp_assign_phys() is a -EINVAL stub.  Build
+ * the same source/dest vmid mapping on the mainline qcom_scm_assign_mem()
+ * API (same approach as adsprpc_hyp_assign_phys() in drivers/char/adsprpc.c).
+ * The DSP HFI queue is dma_alloc_coherent() memory (one contiguous region),
+ * so addr/size is the full range to hand over.
+ */
+static int cvp_hyp_assign_phys(phys_addr_t addr, u64 size,
+			       u32 *source_vmlist, int source_nelems,
+			       int *dest_vmids, int *dest_perms,
+			       int dest_nelems)
+{
+	struct qcom_scm_vmperm *newvm;
+	u64 srcvm = 0;
+	int i, ret;
+
+	newvm = kcalloc(dest_nelems, sizeof(*newvm), GFP_KERNEL);
+	if (!newvm)
+		return -ENOMEM;
+
+	for (i = 0; i < source_nelems; i++)
+		srcvm |= BIT_ULL(source_vmlist[i]);
+	for (i = 0; i < dest_nelems; i++) {
+		newvm[i].vmid = dest_vmids[i];
+		newvm[i].perm = dest_perms[i];
+	}
+
+	ret = qcom_scm_assign_mem(addr, size, &srcvm, newvm, dest_nelems);
+	kfree(newvm);
+	return ret;
+}
+
 static int cvp_hyp_assign_to_dsp(uint64_t addr, uint32_t size)
 {
 	int rc = 0;
 	struct cvp_dsp_apps *me = &gfa_cv;
 
 	if (!me->hyp_assigned) {
-		rc = hyp_assign_phys(addr, size, hlosVM, HLOS_VM_NUM, dspVM,
+		rc = cvp_hyp_assign_phys(addr, size, hlosVM, HLOS_VM_NUM, dspVM,
 			dspVMperm, DSP_VM_NUM);
 		if (rc) {
 			dprintk(CVP_ERR, "%s failed. rc=%d\n", __func__, rc);
@@ -162,7 +196,7 @@ static int cvp_hyp_assign_from_dsp(void)
 	struct cvp_dsp_apps *me = &gfa_cv;
 
 	if (me->hyp_assigned) {
-		rc = hyp_assign_phys(me->addr, me->size, dspVM, DSP_VM_NUM,
+		rc = cvp_hyp_assign_phys(me->addr, me->size, dspVM, DSP_VM_NUM,
 				hlosVM, hlosVMperm, HLOS_VM_NUM);
 		if (rc) {
 			dprintk(CVP_ERR, "%s failed. rc=%d\n", __func__, rc);
