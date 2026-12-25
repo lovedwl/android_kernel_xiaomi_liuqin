@@ -2763,15 +2763,36 @@ static irqreturn_t sde_connector_esd_err_irq_handler(int irq, void *data)
 {
 	struct sde_connector *c_conn = data;
 	struct dsi_display *display;
+	struct dsi_panel *panel;
 
 	if (!c_conn || !c_conn->display)
 		return IRQ_HANDLED;
 	display = c_conn->display;
-	if (!display->panel || !display->panel->panel_initialized)
+	panel = display->panel;
+	if (!panel)
 		return IRQ_HANDLED;
-	if (atomic_read(&display->panel->esd_recovery_pending))
+
+	/*
+	 * Stock mi_esd_err_irq_handle() masks the ESD error IRQ before doing
+	 * anything else.  The pin is configured level-high + ONESHOT (0x2004
+	 * DT flag), so leaving it enabled after the first event makes the
+	 * threaded handler fire continuously and each report re-triggers a
+	 * panel recovery loop.  We are in the threaded handler: use the
+	 * non-sync variant to match stock and avoid waiting on ourselves.
+	 */
+	if (panel->esd_err_irq_enabled) {
+		if (panel->esd_err_irq > 0)
+			disable_irq_nosync(panel->esd_err_irq);
+		if (panel->esd_err_irq_second > 0)
+			disable_irq_nosync(panel->esd_err_irq_second);
+		panel->esd_err_irq_enabled = false;
+	}
+
+	if (!panel->panel_initialized)
 		return IRQ_HANDLED;
-	atomic_set(&display->panel->esd_recovery_pending, 1);
+	if (atomic_read(&panel->esd_recovery_pending))
+		return IRQ_HANDLED;
+	atomic_set(&panel->esd_recovery_pending, 1);
 	SDE_ERROR("esd err irq triggered, report PANEL_DEAD\n");
 	_sde_connector_report_panel_dead(c_conn, false);
 	return IRQ_HANDLED;

@@ -258,9 +258,6 @@ static void dsi_bridge_enable(struct drm_bridge *bridge,
 	}
 	display = c_bridge->display;
 
-	if (display)
-		dsi_display_esd_irq_ctrl(display, true);
-
 	rc = dsi_display_post_enable(display);
 	if (rc)
 		DSI_ERR("[%d] DSI display post enabled failed, rc=%d\n",
@@ -286,6 +283,15 @@ static void dsi_bridge_enable(struct drm_bridge *bridge,
 	 */
 	if (display && display->panel)
 		drm_panel_prepare(&display->panel->drm_panel);
+
+	/*
+	 * Stock arms the Xiaomi ESD error IRQ at the very end of
+	 * dsi_bridge_enable(), after post-enable and bridge-enable have
+	 * finished.  Calling it first let the level-high IRQ fire while the
+	 * panel had not finished enabling.
+	 */
+	if (display)
+		dsi_display_esd_irq_ctrl(display, true);
 }
 
 static void dsi_bridge_disable(struct drm_bridge *bridge,
