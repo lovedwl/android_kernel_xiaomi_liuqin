@@ -15,26 +15,48 @@
  * qcom_scm_assign_mem().  Mainline takes one contiguous region per SCM
  * call, so walk the scatterlist and assign each segment.
  */
+u32 qcom_dma_heap_get_vmid_perms(u32 vmid)
+{
+	if (vmid == VMID_HLOS)
+		return PERM_READ | PERM_WRITE | PERM_EXEC;
+	if (vmid == VMID_CP_SEC_DISPLAY)
+		return PERM_READ;
+	if (vmid == VMID_CP_CDSP)
+		return PERM_READ | PERM_WRITE | PERM_EXEC;
+	return PERM_READ | PERM_WRITE;
+}
+
 static int qcom_dma_heap_hyp_assign_table(struct sg_table *sgt,
 		u32 *source_vm_list, int source_nelems,
 		int *dest_vmids, int *dest_perms, int dest_nelems)
 {
-	struct qcom_scm_vmperm *newvm;
+	struct qcom_scm_vmperm *newvm, *oldvm = NULL;
 	struct scatterlist *sg;
-	u64 src_bits = 0;
-	int i, ret = 0;
+	u64 src_bits = 0, dst_bits = 0;
+	int i, assigned = 0, ret = 0;
 
 	if (!sgt || !sgt->sgl || !sgt->nents || !source_vm_list ||
-	    !source_nelems || !dest_vmids || !dest_perms || !dest_nelems)
+	    source_nelems <= 0 || !dest_vmids || !dest_perms ||
+	    dest_nelems <= 0)
 		return -EINVAL;
 
 	newvm = kcalloc(dest_nelems, sizeof(*newvm), GFP_KERNEL);
 	if (!newvm)
 		return -ENOMEM;
 
-	for (i = 0; i < source_nelems; i++)
-		src_bits |= BIT(source_vm_list[i]);
+	for (i = 0; i < source_nelems; i++) {
+		if (source_vm_list[i] >= 64) {
+			ret = -EINVAL;
+			goto out_free;
+		}
+		src_bits |= BIT_ULL(source_vm_list[i]);
+	}
 	for (i = 0; i < dest_nelems; i++) {
+		if (dest_vmids[i] < 0 || dest_vmids[i] >= 64) {
+			ret = -EINVAL;
+			goto out_free;
+		}
+		dst_bits |= BIT_ULL(dest_vmids[i]);
 		newvm[i].vmid = dest_vmids[i];
 		newvm[i].perm = dest_perms[i];
 	}
@@ -47,12 +69,53 @@ static int qcom_dma_heap_hyp_assign_table(struct sg_table *sgt,
 		ret = qcom_scm_assign_mem(sg_phys(sg), sg->length, &src,
 					  newvm, dest_nelems);
 		if (ret) {
-			pr_err("%s: assign failed for %pa+%u: %d\n", __func__,
-			       &(phys_addr_t){sg_phys(sg)}, sg->length, ret);
+			pr_err("%s: assign failed for seg %d (%pa+%u): %d\n",
+			       __func__, i, &(phys_addr_t){sg_phys(sg)},
+			       sg->length, ret);
 			break;
+		}
+		assigned = i + 1;
+	}
+
+	/*
+	 * Roll back already-assigned segments on partial failure so pages
+	 * returned to the HLOS buddy allocator are never left inaccessible to
+	 * HLOS (which would trigger an immediate Stage-2 / XPU fault).
+	 */
+	if (ret && assigned > 0) {
+		oldvm = kcalloc(source_nelems, sizeof(*oldvm), GFP_KERNEL);
+		if (oldvm) {
+			int j;
+
+			for (j = 0; j < source_nelems; j++) {
+				oldvm[j].vmid = source_vm_list[j];
+				oldvm[j].perm = qcom_dma_heap_get_vmid_perms(
+						source_vm_list[j]);
+			}
+			for_each_sg(sgt->sgl, sg, assigned, j) {
+				u64 cur = dst_bits;
+				int rb_ret;
+
+				if (!sg->length)
+					continue;
+				rb_ret = qcom_scm_assign_mem(sg_phys(sg),
+							     sg->length, &cur,
+							     oldvm,
+							     source_nelems);
+				if (rb_ret)
+					pr_err("%s: rollback failed seg %d (%pa+%u): %d\n",
+					       __func__, j,
+					       &(phys_addr_t){sg_phys(sg)},
+					       sg->length, rb_ret);
+			}
+			kfree(oldvm);
+		} else {
+			pr_err("%s: OOM during hyp_assign rollback (%d segs)\n",
+			       __func__, assigned);
 		}
 	}
 
+out_free:
 	kfree(newvm);
 	return ret;
 }
@@ -61,28 +124,38 @@ static int qcom_dma_heap_hyp_assign_phys(phys_addr_t addr, u64 size,
 		u32 *source_vm_list, int source_nelems,
 		int *dest_vmids, int *dest_perms, int dest_nelems)
 {
-	struct sg_table table;
-	int ret;
+	struct qcom_scm_vmperm *newvm;
+	u64 src_bits = 0;
+	int i, ret;
 
-	if (!size)
+	if (!size || !source_vm_list || source_nelems <= 0 ||
+	    !dest_vmids || !dest_perms || dest_nelems <= 0)
 		return -EINVAL;
-	ret = sg_alloc_table(&table, 1, GFP_KERNEL);
-	if (ret)
-		return ret;
-	sg_set_page(table.sgl, phys_to_page(addr), size, offset_in_page(addr));
-	ret = qcom_dma_heap_hyp_assign_table(&table, source_vm_list,
-			source_nelems, dest_vmids, dest_perms, dest_nelems);
-	sg_free_table(&table);
-	return ret;
-}
 
-u32 qcom_dma_heap_get_vmid_perms(u32 vmid)
-{
-	if (vmid == VMID_CP_SEC_DISPLAY)
-		return PERM_READ;
-	if (vmid == VMID_CP_CDSP)
-		return PERM_READ | PERM_WRITE | PERM_EXEC;
-	return PERM_READ | PERM_WRITE;
+	newvm = kcalloc(dest_nelems, sizeof(*newvm), GFP_KERNEL);
+	if (!newvm)
+		return -ENOMEM;
+
+	for (i = 0; i < source_nelems; i++) {
+		if (source_vm_list[i] >= 64) {
+			ret = -EINVAL;
+			goto out_free;
+		}
+		src_bits |= BIT_ULL(source_vm_list[i]);
+	}
+	for (i = 0; i < dest_nelems; i++) {
+		if (dest_vmids[i] < 0 || dest_vmids[i] >= 64) {
+			ret = -EINVAL;
+			goto out_free;
+		}
+		newvm[i].vmid = dest_vmids[i];
+		newvm[i].perm = dest_perms[i];
+	}
+
+	ret = qcom_scm_assign_mem(addr, size, &src_bits, newvm, dest_nelems);
+out_free:
+	kfree(newvm);
+	return ret;
 }
 
 int get_secure_vmid(unsigned long flags)
