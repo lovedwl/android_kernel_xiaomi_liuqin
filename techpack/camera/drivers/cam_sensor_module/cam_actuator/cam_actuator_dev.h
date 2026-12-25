@@ -15,6 +15,9 @@
 #include <linux/iommu.h>
 #include <linux/timer.h>
 #include <linux/kernel.h>
+#include <linux/completion.h>
+#include <linux/wait.h>
+#include <linux/sched.h>
 #include <linux/platform_device.h>
 #include <media/v4l2-event.h>
 #include <media/v4l2-ioctl.h>
@@ -79,6 +82,28 @@ struct actuator_intf_params {
 };
 
 /**
+ * struct cam_actuator_parklens_ctrl - Xiaomi MI-CAM-PARKLENS state
+ * @settings:      parklens i2c settings (stock cam_actuator_ctrl_t +3488)
+ * @thread:        parklens kthread (stock +3632)
+ * @wait_queue:    parklens waitqueue (stock +3640)
+ * @start_event:   parklens start event (stock +3664)
+ * @stop_event:    parklens stop event (stock +3704)
+ * @stop_opcode:   stop request opcode (stock +3744)
+ * @step_result:   parklens thread result (stock +3748)
+ * @state:         0=invalid, 1=inited, 2=running (stock +3752)
+ */
+struct cam_actuator_parklens_ctrl {
+	struct i2c_settings_array settings;
+	struct task_struct *thread;
+	wait_queue_head_t wait_queue;
+	struct completion start_event;
+	struct completion stop_event;
+	int stop_opcode;
+	int step_result;
+	int state;
+};
+
+/**
  * struct cam_actuator_ctrl_t
  * @device_name: Device name
  * @i2c_driver: I2C device info
@@ -115,6 +140,7 @@ struct cam_actuator_ctrl_t {
 	struct cam_actuator_query_cap act_info;
 	struct actuator_intf_params bridge_intf;
 	uint32_t last_flush_req;
+	struct cam_actuator_parklens_ctrl parklens;
 };
 
 /**

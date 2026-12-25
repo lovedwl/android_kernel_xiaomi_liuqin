@@ -201,6 +201,7 @@ struct qti_flash_led {
 	bool				trigger_lmh;
 	bool				non_all_mask_switch_present;
 	bool				debug_board_present;
+	bool				secure_vm;
 };
 
 struct flash_current_headroom {
@@ -1054,6 +1055,14 @@ static int qti_flash_led_get_max_avail_current(
 {
 	int thermal_current_limit = 0, rc;
 
+	/* stock qti_flash_led_get_max_avail_current @0x2558: secure-vm skips
+	 * the battery based calculation and returns the fixed 2000 mA. */
+	if (led->secure_vm) {
+		*max_current_ma = 2000;
+		led->max_current = 2000;
+		return 0;
+	}
+
 	rc = qti_flash_led_calc_max_avail_current(led, max_current_ma);
 	if (rc < 0) {
 		pr_err("Failed to calculate max avail current, rc=%d\n", rc);
@@ -1822,6 +1831,24 @@ static int qti_flash_led_probe(struct platform_device *pdev)
 
 	led->pdev = pdev;
 	spin_lock_init(&led->lock);
+
+	/*
+	 * stock qti_flash_led_probe @0x2a08: qcom,external-led branch
+	 * (qti_flash_led_external_setup) and qcom,secure-vm flag.
+	 */
+	led->secure_vm = of_find_property(node, "qcom,secure-vm", NULL) != NULL;
+	if (of_find_property(node, "qcom,external-led", NULL)) {
+		u32 reg;
+
+		if (of_property_read_u32(node, "reg", &reg)) {
+			pr_err("Failed to read external-led reg\n");
+			return -EINVAL;
+		}
+		led->base = reg;
+		regmap_update_bits(led->regmap, reg + 66, 0x7f, 0x0f);
+		pr_info("qti_flash_led_external_setup\n");
+		return 0;
+	}
 
 	rc = qti_flash_led_register_device(led, node);
 	if (rc < 0) {
