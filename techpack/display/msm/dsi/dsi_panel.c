@@ -3696,9 +3696,16 @@ static void dsi_panel_setup_vm_ops(struct dsi_panel *panel, bool trusted_vm_env)
 	}
 }
 
-/* The panel is kfree()d by dsi_panel_put(), not by device refcounting. */
 static void dsi_panel_mipi_dev_release(struct device *dev)
 {
+	struct dsi_panel *panel = container_of(dev, struct dsi_panel,
+					       mipi_device.dev);
+
+	/* free resources allocated for ESD check */
+	dsi_panel_esd_config_deinit(&panel->esd_config);
+
+	kfree(panel->avr_caps.avr_step_fps_list);
+	kfree(panel);
 }
 
 struct dsi_panel *dsi_panel_get(struct device *parent,
@@ -3868,14 +3875,13 @@ void dsi_panel_put(struct dsi_panel *panel)
 {
 	drm_panel_remove(&panel->drm_panel);
 
-	/* Drop the reference taken by device_initialize(). */
+	/*
+	 * Drop the reference taken by device_initialize().  The panel is
+	 * freed by the device release callback, not here: a drm_panel
+	 * follower (e.g. the touch driver) may still hold its own reference
+	 * until it calls drm_panel_remove_follower().
+	 */
 	put_device(&panel->mipi_device.dev);
-
-	/* free resources allocated for ESD check */
-	dsi_panel_esd_config_deinit(&panel->esd_config);
-
-	kfree(panel->avr_caps.avr_step_fps_list);
-	kfree(panel);
 }
 
 int dsi_panel_drv_init(struct dsi_panel *panel,

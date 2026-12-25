@@ -760,9 +760,9 @@ int msm_atomic_commit(struct drm_device *dev,
 			err = dma_resv_get_singleton(msm_obj->resv,
 					dma_resv_usage_rw(true), &fence);
 			if (err)
-				continue;
-
-			if (fence) {
+				DRM_ERROR("dma_resv_get_singleton failed: %d\n",
+					  err);
+			else if (fence) {
 				dma_fence_put(new_plane_state->fence);
 				new_plane_state->fence = fence;
 			}
