@@ -1770,6 +1770,119 @@
 	};
 };
 
+/*
+ * PM8350C flash LED controller, copied from the stock runtime DTB
+ * (qcom,flash_led@ee00).  The vendor leds-qti-flash driver expects the
+ * downstream qcom,* child nodes and trigger names; the stock phandles
+ * 0x5a0 / 0x5a4 / 0x5a8 are flash_0, torch_0 and led_switch_0 below.
+ */
+&pm8350c_flash {
+	status = "okay";
+	interrupts = <0x02 0xee 0x00 0x01 0x02 0xee 0x03 0x01 0x02 0xee 0x04 0x01>;
+	interrupt-names = "led-fault-irq", "all-ramp-down-done-irq", "all-ramp-up-done-irq";
+	qcom,thermal-derate-current = <0xc8 0x1f4>;
+
+	pm8350c_flash0: qcom,flash_0 {
+		label = "flash";
+		qcom,led-name = "led:flash_0";
+		qcom,max-current-ma = <1500>;
+		qcom,default-led-trigger = "flash0_trigger";
+		qcom,id = <0>;
+		qcom,duration-ms = <1280>;
+		qcom,ires-ua = <12500>;
+	};
+
+	pm8350c_flash1: qcom,flash_1 {
+		label = "flash";
+		qcom,led-name = "led:flash_1";
+		qcom,max-current-ma = <1500>;
+		qcom,default-led-trigger = "flash1_trigger";
+		qcom,id = <1>;
+		qcom,duration-ms = <1280>;
+		qcom,ires-ua = <12500>;
+	};
+
+	pm8350c_flash2: qcom,flash_2 {
+		label = "flash";
+		qcom,led-name = "led:flash_2";
+		qcom,max-current-ma = <1500>;
+		qcom,default-led-trigger = "flash2_trigger";
+		qcom,id = <2>;
+		qcom,duration-ms = <1280>;
+		qcom,ires-ua = <12500>;
+	};
+
+	pm8350c_flash3: qcom,flash_3 {
+		label = "flash";
+		qcom,led-name = "led:flash_3";
+		qcom,max-current-ma = <1500>;
+		qcom,default-led-trigger = "flash3_trigger";
+		qcom,id = <3>;
+		qcom,duration-ms = <1280>;
+		qcom,ires-ua = <12500>;
+	};
+
+	pm8350c_torch0: qcom,torch_0 {
+		label = "torch";
+		qcom,led-name = "led:torch_0";
+		qcom,max-current-ma = <500>;
+		qcom,default-led-trigger = "torch0_trigger";
+		qcom,id = <0>;
+		qcom,ires-ua = <12500>;
+	};
+
+	pm8350c_torch1: qcom,torch_1 {
+		label = "torch";
+		qcom,led-name = "led:torch_1";
+		qcom,max-current-ma = <500>;
+		qcom,default-led-trigger = "torch1_trigger";
+		qcom,id = <1>;
+		qcom,ires-ua = <12500>;
+	};
+
+	pm8350c_torch2: qcom,torch_2 {
+		label = "torch";
+		qcom,led-name = "led:torch_2";
+		qcom,max-current-ma = <500>;
+		qcom,default-led-trigger = "torch2_trigger";
+		qcom,id = <2>;
+		qcom,ires-ua = <12500>;
+	};
+
+	pm8350c_torch3: qcom,torch_3 {
+		label = "torch";
+		qcom,led-name = "led:torch_3";
+		qcom,max-current-ma = <500>;
+		qcom,default-led-trigger = "torch3_trigger";
+		qcom,id = <3>;
+		qcom,ires-ua = <12500>;
+	};
+
+	pm8350c_switch0: qcom,led_switch_0 {
+		label = "switch";
+		qcom,led-name = "led:switch_0";
+		qcom,default-led-trigger = "switch0_trigger";
+		qcom,led-mask = <0x01>;
+		qcom,symmetry-en;
+	};
+
+	pm8350c_switch1: qcom,led_switch_1 {
+		label = "switch";
+		qcom,led-name = "led:switch_1";
+		qcom,default-led-trigger = "switch1_trigger";
+		qcom,led-mask = <0x06>;
+		qcom,symmetry-en;
+	};
+
+	pm8350c_switch2: qcom,led_switch_2 {
+		label = "switch";
+		qcom,led-name = "led:switch_2";
+		qcom,default-led-trigger = "switch2_trigger";
+		qcom,led-mask = <0x0f>;
+		qcom,symmetry-en;
+	};
+};
+
 &pmk8350_vadc {
 	channel@144 {
 		reg = <PM8350_ADC7_AMUX_THM1_100K_PU(1)>;

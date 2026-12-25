@@ -2058,14 +2058,10 @@
 
 
 		qcom_camera_flash: qcom,camera-flash@0 {
-			/*
-			 * Disabled until pm8350c flash LED child nodes are
-			 * wired (0x5a0/0x5a4/0x5a8 are raw stock phandles).
-			 */
-			status = "disabled";
-			switch-source = <0x5a8>;
-			torch-source = <0x5a4>;
-			flash-source = <0x5a0>;
+			status = "okay";
+			switch-source = <&pm8350c_switch0>;
+			torch-source = <&pm8350c_torch0>;
+			flash-source = <&pm8350c_flash0>;
 			compatible = "qcom,camera-flash";
 			cell-index = <0x00>;
 		};
