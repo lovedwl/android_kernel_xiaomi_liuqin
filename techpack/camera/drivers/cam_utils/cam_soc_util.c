@@ -2531,7 +2531,7 @@ int cam_soc_util_regulator_disable(struct regulator *rgltr,
 
 	if (regulator_count_voltages(rgltr) > 0) {
 		regulator_set_load(rgltr, 0);
-		regulator_set_voltage(rgltr, 0, rgltr_max_volt);
+		regulator_set_voltage(rgltr, 0, INT_MAX);
 	}
 
 	return rc;
@@ -2556,6 +2556,16 @@ int cam_soc_util_regulator_enable(struct regulator *rgltr,
 
 		rc = regulator_set_voltage(
 			rgltr, rgltr_min_volt, rgltr_max_volt);
+		if (rc && rgltr_min_volt == rgltr_max_volt) {
+			/*
+			 * Mainline qcom-rpmh-regulator enforces exact PMIC
+			 * hardware steps (8mV/16mV), whereas vendor DT sets
+			 * min == max (e.g. 1350mV, 1900mV). Allow rounding up
+			 * to the next valid hardware step.
+			 */
+			rc = regulator_set_voltage(
+				rgltr, rgltr_min_volt, rgltr_max_volt + 16000);
+		}
 		if (rc) {
 			CAM_ERR(CAM_UTIL, "%s set voltage failed", rgltr_name);
 			return rc;

@@ -232,6 +232,7 @@
 		compatible = "qcom,genpd-regulator";
 		regulator-name = "cam_cc_sbi_gdsc";
 		power-domains = <&camcc SBI_GDSC>;
+		status = "disabled";
 	};
 	cam_cc_sfe_0_gdsc_reg: regulator-cam-cc-sfe-0-gdsc {
 		compatible = "qcom,genpd-regulator";
@@ -2057,7 +2058,11 @@
 
 
 		qcom_camera_flash: qcom,camera-flash@0 {
-			status = "okay";
+			/*
+			 * Disabled until pm8350c flash LED child nodes are
+			 * wired (0x5a0/0x5a4/0x5a8 are raw stock phandles).
+			 */
+			status = "disabled";
 			switch-source = <0x5a8>;
 			torch-source = <0x5a4>;
 			flash-source = <0x5a0>;
@@ -2071,7 +2076,7 @@
 			pinctrl-0 = <&cam_sensor_active_rst0 &cam_sensor_mclk2_active>;
 			pinctrl-names = "cam_wide_active", "cam_wide_suspend";
 			shared-pctrl-gpio-names = "cam_wide", "cam_wide";
-			gpios-shared-pinctrl = <0x1ab 0x193>;
+			shared-pctrl-gpios = <&tlmm 0x7e 0x00>, <&tlmm 0x66 0x00>;
 			compatible = "qcom,cam-res-mgr";
 		};
 
