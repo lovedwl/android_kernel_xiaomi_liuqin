@@ -100,6 +100,7 @@ static int dmic_0_1_gpio_cnt;
 static int dmic_2_3_gpio_cnt;
 static int dmic_4_5_gpio_cnt;
 static int dmic_6_7_gpio_cnt;
+static u8 byte_2F35;
 
 static void *def_wcd_mbhc_cal(void);
 
@@ -143,6 +144,7 @@ static bool msm_usbc_swap_gnd_mic(struct snd_soc_component *component, bool acti
 	if (!pdata->fsa_handle)
 		return false;
 
+	byte_2F35 = 1;
 	return fsa4480_switch_event(pdata->fsa_handle, FSA_MIC_GND_SWAP);
 }
 #else
@@ -151,6 +153,17 @@ static bool msm_usbc_swap_gnd_mic(struct snd_soc_component *component, bool acti
 	return false;
 }
 #endif
+
+static int usbhs_direction_get(struct snd_kcontrol *kcontrol,
+			       struct snd_ctl_elem_value *ucontrol)
+{
+	ucontrol->value.integer.value[0] = byte_2F35;
+	return 0;
+}
+
+static const struct snd_kcontrol_new usbhs_direction_control =
+	SOC_SINGLE_EXT("USB Headset Direction", SND_SOC_NOPM, 0, 1, 0,
+		       usbhs_direction_get, NULL);
 
 static void msm_parse_upd_configuration(struct platform_device *pdev,
 					struct msm_asoc_mach_data *pdata)
@@ -1577,6 +1590,14 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 	if (!lpass_cdc_component) {
 		pr_err("%s: could not find component for lpass-cdc\n",
 			__func__);
+		return ret;
+	}
+
+	ret = snd_soc_add_component_controls(lpass_cdc_component,
+					     &usbhs_direction_control, 1);
+	if (ret < 0) {
+		pr_err("%s: add USB Headset Direction control failed: %d\n",
+			__func__, ret);
 		return ret;
 	}
 
