@@ -10,6 +10,8 @@
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/interrupt.h>
+#include <linux/pm_domain.h>
+#include <linux/pm_runtime.h>
 #include <linux/suspend.h>
 
 #include "msm_vidc_internal.h"
@@ -382,8 +384,26 @@ static int msm_vidc_probe_video_device(struct platform_device *pdev)
 	int rc = 0;
 	struct msm_vidc_core *core = NULL;
 	int nr = BASE_DEVICE_NUMBER;
+	struct dev_pm_domain_list *pd_list;
 
 	d_vpr_h("%s()\n", __func__);
+
+	/*
+	 * The mainline videocc is a genpd provider, while the downstream
+	 * IRIS2 driver expects regulator supplies for the MVS0C and MVS0
+	 * power domains. Attach all four power-domains from DT and drive
+	 * them through runtime PM instead of fake regulators.
+	 */
+	rc = devm_pm_domain_attach_list(&pdev->dev, NULL, &pd_list);
+	if (rc < 0 && rc != -EEXIST) {
+		d_vpr_e("%s: failed to attach power domains: %d\n", __func__, rc);
+		return rc;
+	}
+	rc = devm_pm_runtime_enable(&pdev->dev);
+	if (rc) {
+		d_vpr_e("%s: failed to enable runtime PM: %d\n", __func__, rc);
+		return rc;
+	}
 
 	rc = msm_vidc_vmem_alloc(sizeof(*core), (void **)&core, __func__);
 	if (rc)
@@ -447,6 +467,20 @@ static int msm_vidc_probe_video_device(struct platform_device *pdev)
 		goto v4l2_reg_failed;
 	}
 
+	/*
+	 * Probe all context banks before exposing /dev/video*.  Otherwise a
+	 * userspace media service can open the freshly created vdev while
+	 * the context-bank list is only partially populated and then map
+	 * buffers against a not-yet-ready SMMU domain.
+	 */
+	d_vpr_h("populating sub devices\n");
+	rc = of_platform_populate(pdev->dev.of_node, msm_vidc_dt_match, NULL,
+			&pdev->dev);
+	if (rc) {
+		d_vpr_e("Failed to trigger probe for sub-devices\n");
+		goto dec_reg_failed;
+	}
+
 	/* setup the decoder device */
 	rc = msm_vidc_register_video_device(core, MSM_VIDC_DECODER, nr);
 	if (rc) {
@@ -471,29 +505,14 @@ static int msm_vidc_probe_video_device(struct platform_device *pdev)
 	if (!core->debugfs_root)
 		d_vpr_h("Failed to init debugfs core\n");
 
-	d_vpr_h("populating sub devices\n");
-	/*
-	 * Trigger probe for each sub-device i.e. qcom,msm-vidc,context-bank.
-	 * When msm_vidc_probe is called for each sub-device, parse the
-	 * context-bank details and store it in core->resources.context_banks
-	 * list.
-	 */
-	rc = of_platform_populate(pdev->dev.of_node, msm_vidc_dt_match, NULL,
-			&pdev->dev);
-	if (rc) {
-		d_vpr_e("Failed to trigger probe for sub-devices\n");
-		goto sub_dev_failed;
-	}
-
 	return rc;
 
-sub_dev_failed:
-	msm_vidc_unregister_video_device(core, MSM_VIDC_ENCODER);
 enc_reg_failed:
 	msm_vidc_unregister_video_device(core, MSM_VIDC_DECODER);
 dec_reg_failed:
 	v4l2_device_unregister(&core->v4l2_dev);
 v4l2_reg_failed:
+	of_platform_depopulate(&pdev->dev);
 	sysfs_remove_group(&pdev->dev.kobj, &msm_vidc_core_attr_group);
 init_group_failed:
 	msm_vidc_deinit_instance_caps(core);
