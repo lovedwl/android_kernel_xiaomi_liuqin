@@ -4,6 +4,7 @@
 #ifndef __QCOM_CLK_COMMON_H__
 #define __QCOM_CLK_COMMON_H__
 
+struct device;
 struct platform_device;
 struct regmap_config;
 struct clk_regmap;
@@ -38,6 +39,8 @@ struct qcom_cc_desc {
 	struct qcom_icc_hws_data *icc_hws;
 	size_t num_icc_hws;
 	unsigned int icc_first_node_id;
+	bool use_rpm;
+	void (*clk_regs_configure)(struct device *dev, struct regmap *regmap);
 };
 
 /**
