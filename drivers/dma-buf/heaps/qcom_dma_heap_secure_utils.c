@@ -35,7 +35,7 @@ static int qcom_dma_heap_hyp_assign_table(struct sg_table *sgt,
 	u64 src_bits = 0, dst_bits = 0;
 	int i, assigned = 0, ret = 0;
 
-	if (!sgt || !sgt->sgl || !sgt->nents || !source_vm_list ||
+	if (!sgt || !sgt->sgl || !sgt->orig_nents || !source_vm_list ||
 	    source_nelems <= 0 || !dest_vmids || !dest_perms ||
 	    dest_nelems <= 0)
 		return -EINVAL;
@@ -61,7 +61,7 @@ static int qcom_dma_heap_hyp_assign_table(struct sg_table *sgt,
 		newvm[i].perm = dest_perms[i];
 	}
 
-	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
+	for_each_sg(sgt->sgl, sg, sgt->orig_nents, i) {
 		u64 src = src_bits;
 
 		if (!sg->length)

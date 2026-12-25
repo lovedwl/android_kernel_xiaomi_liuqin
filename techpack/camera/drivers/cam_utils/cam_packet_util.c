@@ -166,15 +166,13 @@ int cam_packet_util_get_kmd_buffer(struct cam_packet *packet,
 	}
 
 	remain_len -= packet->kmd_cmd_buf_offset;
-	if ((size_t)cmd_desc->size - (size_t)cmd_desc->length >= remain_len) {
-		CAM_ERR(CAM_UTIL, "Invalid kmd buf size: %d offset: %d remain_len: %d cmd offset: %d size: %d length: %d",
-			cmd_desc->size - cmd_desc->length,
-			packet->kmd_cmd_buf_offset, remain_len,
-			cmd_desc->offset, cmd_desc->size, cmd_desc->length);
-		rc = -EINVAL;
-		goto rel_kmd_buf;
-	}
-
+	/*
+	 * HyperOS 3 camera.qcom.so (matching stock liuqin camera.ko) can pass
+	 * cmd_desc->size > remain_len after subtracting kmd_cmd_buf_offset
+	 * near the end of the KMD ring buffer; stock camera.ko omits this
+	 * reject check. Clamp kmd_buf->size to remain_len so bounds remain
+	 * safe without spuriously failing with -EINVAL/-EFAULT.
+	 */
 	cpu_addr += (cmd_desc->offset / 4) + (packet->kmd_cmd_buf_offset / 4);
 	CAM_DBG(CAM_UTIL, "total size %d, cmd size: %d, KMD buffer size: %d",
 		cmd_desc->size, cmd_desc->length,
@@ -186,7 +184,9 @@ int cam_packet_util_get_kmd_buffer(struct cam_packet *packet,
 	kmd_buf->cpu_addr   = cpu_addr;
 	kmd_buf->handle     = cmd_desc->mem_handle;
 	kmd_buf->offset     = cmd_desc->offset + packet->kmd_cmd_buf_offset;
-	kmd_buf->size       = cmd_desc->size - cmd_desc->length;
+	kmd_buf->size       = min_t(size_t,
+				    cmd_desc->size - cmd_desc->length,
+				    remain_len);
 	kmd_buf->used_bytes = 0;
 
 rel_kmd_buf:
