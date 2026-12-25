@@ -207,6 +207,8 @@ enum xm_property_id {
 	XM_PROP_INPUT_SUSPEND,
 	XM_PROP_FASTCHGMODE,
 	XM_PROP_NIGHT_CHARGING,
+	XM_PROP_BLANK_STATUS,
+	XM_PROP_SCREEN_CCTOG,
 	XM_PROP_SOC_DECIMAL,
 	XM_PROP_SOC_DECIMAL_RATE,
 	XM_PROP_QUICK_CHARGE_TYPE,
@@ -285,6 +287,9 @@ enum xm_property_id {
 	XM_PROP_SET_LEARNING_POWER_B,
 	XM_PROP_GET_LEARNING_POWER_B,
 	XM_PROP_GET_LEARNING_POWER_DEV_B,
+	XM_PROP_MAX_LIFE_VOL,
+	XM_PROP_MAX_LIFE_TEMP,
+	XM_PROP_OVER_VOL_DURATION,
 	XM_PROP_FG1_QMAX,
 	XM_PROP_FG1_RM,
 	XM_PROP_FG1_FCC,
@@ -359,13 +364,6 @@ enum xm_property_id {
 #if defined(CONFIG_MI_ENABLE_DP)
 	XM_PROP_HAS_DP,
 #endif
-	/* Xiaomi extra XM properties restored from stock .ko (decompiled prop index) */
-	XM_PROP_BLANK_STATUS = 40,
-	XM_PROP_SCREEN_CCTOG = 41,
-	XM_PROP_BATT_SN = 76,
-	XM_PROP_MAX_LIFE_VOL = 119,
-	XM_PROP_MAX_LIFE_TEMP = 120,
-	XM_PROP_OVER_VOL_DURATION = 121,
 	XM_PROP_ATEST = 189,
 	XM_PROP_LAST_NODE = 190,
 	XM_PROP_MAX = 256,
@@ -413,10 +411,12 @@ struct wls_fw_resp_msg {
 	char                    version[MAX_STR_LEN - 32];
 };
 
+#define XM_WLS_DEBUG_STR_LEN		200
 struct wls_debug_msg {
 	struct pmic_glink_hdr   hdr;
 	u32                     property_id;
-	char                    data[MAX_STR_LEN];
+	u8                      type;
+	char                    data[XM_WLS_DEBUG_STR_LEN];
 };
 
 struct battery_model_resp_msg {
@@ -598,7 +598,8 @@ struct battery_chg_dev {
 	bool				initialized;
 	u8				*digest;
 	u32				*ss_auth_data;
-	char				wls_debug_data[MAX_STR_LEN];
+	char				batt_sn[XM_WLS_DEBUG_STR_LEN];
+	char				wls_debug_data[XM_WLS_DEBUG_STR_LEN];
 	bool				shutdown_delay_en;
 	bool				support_2s_charging;
 	bool				report_power_absent;
@@ -1098,8 +1099,22 @@ static void handle_message(struct battery_chg_dev *bcdev, void *data,
 			break;
 		}
 		if (len == sizeof(*wls_debug_data)) {
-			memcpy(bcdev->wls_debug_data, wls_debug_data->data, MAX_STR_LEN);
-			ack_set = true;
+			if (wls_debug_data->type == 0) {
+				memcpy(bcdev->wls_debug_data,
+				       wls_debug_data->data,
+				       XM_WLS_DEBUG_STR_LEN);
+				bcdev->wls_debug_data[XM_WLS_DEBUG_STR_LEN - 1] = '\0';
+				ack_set = true;
+			} else if (wls_debug_data->type == 2) {
+				memset(bcdev->batt_sn, 0, XM_WLS_DEBUG_STR_LEN);
+				memcpy(bcdev->batt_sn, wls_debug_data->data,
+				       XM_WLS_DEBUG_STR_LEN);
+				bcdev->batt_sn[XM_WLS_DEBUG_STR_LEN - 1] = '\0';
+				ack_set = true;
+			} else if (wls_debug_data->type == 1) {
+				pr_info("%.*s\n", XM_WLS_DEBUG_STR_LEN,
+					wls_debug_data->data);
+			}
 			break;
 		}
 		break;
@@ -2475,6 +2490,7 @@ static ssize_t wls_debug_store(const struct class *c,
 	int rc;
 
 	req_msg.property_id = XM_PROP_WLS_DEBUG;
+	req_msg.type = 0;
 	req_msg.hdr.owner = MSG_OWNER_BC;
 	req_msg.hdr.type = MSG_TYPE_REQ_RESP;
 	req_msg.hdr.opcode = pst->opcode_set;
@@ -6301,13 +6317,20 @@ static ssize_t batt_sn_show(const struct class *c,
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
 							battery_class);
 	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	struct wls_debug_msg req_msg = { { 0 } };
 	int rc;
 
-	rc = read_property_id(bcdev, pst, XM_PROP_BATT_SN);
+	req_msg.property_id = XM_PROP_WLS_DEBUG;
+	req_msg.type = 2;
+	req_msg.hdr.owner = MSG_OWNER_BC;
+	req_msg.hdr.type = MSG_TYPE_REQ_RESP;
+	req_msg.hdr.opcode = pst->opcode_get;
+
+	rc = battery_chg_write(bcdev, &req_msg, sizeof(req_msg));
 	if (rc < 0)
 		return rc;
 
-	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_BATT_SN]);
+	return scnprintf(buf, PAGE_SIZE, "%s\n", bcdev->batt_sn);
 }
 static CLASS_ATTR_RO(batt_sn);
 
@@ -6373,7 +6396,7 @@ static ssize_t max_life_temp_show(const struct class *c,
 	if (rc < 0)
 		return rc;
 
-	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_MAX_LIFE_TEMP]);
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_MAX_LIFE_TEMP]);
 }
 static CLASS_ATTR_RO(max_life_temp);
 
@@ -6389,7 +6412,7 @@ static ssize_t max_life_vol_show(const struct class *c,
 	if (rc < 0)
 		return rc;
 
-	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_MAX_LIFE_VOL]);
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_MAX_LIFE_VOL]);
 }
 static CLASS_ATTR_RO(max_life_vol);
 
@@ -6405,7 +6428,7 @@ static ssize_t over_vol_duration_show(const struct class *c,
 	if (rc < 0)
 		return rc;
 
-	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_OVER_VOL_DURATION]);
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_OVER_VOL_DURATION]);
 }
 static CLASS_ATTR_RO(over_vol_duration);
 

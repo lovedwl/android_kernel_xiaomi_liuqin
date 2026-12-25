@@ -948,22 +948,27 @@ void dsi_display_esd_irq_ctrl(struct dsi_display *display, bool enable)
 	panel = display->panel;
 	if (panel->esd_err_irq <= 0 && panel->esd_err_irq_second <= 0)
 		return;
-	if (panel->esd_err_irq_enabled == enable)
-		return;
 
+	dsi_panel_acquire_panel_lock(panel);
+	if (panel->esd_err_irq_enabled == enable) {
+		dsi_panel_release_panel_lock(panel);
+		return;
+	}
+
+	panel->esd_err_irq_enabled = enable;
 	if (panel->esd_err_irq > 0) {
 		if (enable)
 			enable_irq(panel->esd_err_irq);
 		else
-			disable_irq(panel->esd_err_irq);
+			disable_irq_nosync(panel->esd_err_irq);
 	}
 	if (panel->esd_err_irq_second > 0) {
 		if (enable)
 			enable_irq(panel->esd_err_irq_second);
 		else
-			disable_irq(panel->esd_err_irq_second);
+			disable_irq_nosync(panel->esd_err_irq_second);
 	}
-	panel->esd_err_irq_enabled = enable;
+	dsi_panel_release_panel_lock(panel);
 }
 
 int dsi_display_check_status(struct drm_connector *connector, void *display,

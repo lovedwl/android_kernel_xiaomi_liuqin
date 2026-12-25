@@ -2611,13 +2611,14 @@ int kgsl_iommu_bind(struct kgsl_device *device, struct platform_device *pdev)
 	if (iommu->user_context.pdev &&
 	    iommu->user_context.pdev->dev.iommu &&
 	    iommu->user_context.pdev->dev.iommu->iommu_dev &&
-	    iommu->user_context.pdev->dev.iommu->iommu_dev->dev) {
+	    iommu->user_context.pdev->dev.iommu->iommu_dev->dev &&
+	    iommu->user_context.pdev->dev.iommu->iommu_dev->dev->parent) {
 		struct device *smmu_dev =
-			iommu->user_context.pdev->dev.iommu->iommu_dev->dev;
+			iommu->user_context.pdev->dev.iommu->iommu_dev->dev->parent;
 		int pm_ret = pm_runtime_resume_and_get(smmu_dev);
 
 		if (pm_ret)
-			dev_warn(device->dev,
+			dev_warn(&device->pdev->dev,
 				 "Unable to keep SMMU runtime-active: %d\n",
 				 pm_ret);
 		else

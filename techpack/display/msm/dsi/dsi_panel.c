@@ -3593,12 +3593,6 @@ static int dsi_panel_parse_esd_gpio_config(struct dsi_panel *panel)
 				"mi,esd-err-irq-gpio", 0);
 	if (gpio < 0)
 		return 0;
-	panel->esd_err_irq_gpio = gpio;
-	/* 6.12: of_get_named_gpio_flags() is gone; DT cell #2 is the flags. */
-	if (!of_property_read_u32_index(panel->panel_of_node,
-				"mi,esd-err-irq-gpio", 2, &gpio_flags))
-		panel->esd_err_irq_flags = gpio_flags;
-	panel->esd_err_irq = gpio_to_irq(gpio);
 
 	rc = gpio_request(gpio, "esd_err_irq_gpio");
 	if (rc) {
@@ -3607,6 +3601,13 @@ static int dsi_panel_parse_esd_gpio_config(struct dsi_panel *panel)
 	}
 	gpio_direction_input(gpio);
 
+	panel->esd_err_irq_gpio = gpio;
+	/* 6.12: of_get_named_gpio_flags() is gone; DT cell #2 is the flags. */
+	if (!of_property_read_u32_index(panel->panel_of_node,
+				"mi,esd-err-irq-gpio", 2, &gpio_flags))
+		panel->esd_err_irq_flags = gpio_flags;
+	panel->esd_err_irq = gpio_to_irq(gpio);
+
 	if (!strcmp(panel->name, "xiaomi m81 42 02 0b dualdsi dsc lcd video panel") ||
 			!strcmp(panel->name, "xiaomi m81 36 02 0a dualdsi dsc lcd video panel") ||
 			!strcmp(panel->name, "xiaomi m80 42 02 0a video mode dual dsi dphy panel")) {
@@ -3614,12 +3615,7 @@ static int dsi_panel_parse_esd_gpio_config(struct dsi_panel *panel)
 					"mi,esd-err-irq-gpio-second", 0);
 		if (gpio < 0)
 			return rc;
-		panel->esd_err_irq_gpio_second = gpio;
-		if (!of_property_read_u32_index(panel->panel_of_node,
-					"mi,esd-err-irq-gpio-second", 2,
-					&gpio_flags))
-			panel->esd_err_irq_flags_second = gpio_flags;
-		panel->esd_err_irq_second = gpio_to_irq(gpio);
+
 		rc = gpio_request(gpio, "esd_err_irq_gpio_second");
 		if (rc) {
 			DSI_ERR("failed to request esd irq gpio second %d, rc=%d\n",
@@ -3627,6 +3623,13 @@ static int dsi_panel_parse_esd_gpio_config(struct dsi_panel *panel)
 			return rc;
 		}
 		gpio_direction_input(gpio);
+
+		panel->esd_err_irq_gpio_second = gpio;
+		if (!of_property_read_u32_index(panel->panel_of_node,
+					"mi,esd-err-irq-gpio-second", 2,
+					&gpio_flags))
+			panel->esd_err_irq_flags_second = gpio_flags;
+		panel->esd_err_irq_second = gpio_to_irq(gpio);
 	}
 
 	return rc;
@@ -3796,6 +3799,11 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 	if (!panel)
 		return ERR_PTR(-ENOMEM);
 
+	panel->esd_err_irq_gpio = -EINVAL;
+	panel->esd_err_irq = -EINVAL;
+	panel->esd_err_irq_gpio_second = -EINVAL;
+	panel->esd_err_irq_second = -EINVAL;
+
 	dsi_panel_setup_vm_ops(panel, trusted_vm_env);
 
 	panel->panel_of_node = of_node;
@@ -3945,12 +3953,25 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 
 	return panel;
 error:
+	if (gpio_is_valid(panel->esd_err_irq_gpio))
+		gpio_free(panel->esd_err_irq_gpio);
+	if (gpio_is_valid(panel->esd_err_irq_gpio_second))
+		gpio_free(panel->esd_err_irq_gpio_second);
 	kfree(panel);
 	return ERR_PTR(rc);
 }
 
 void dsi_panel_put(struct dsi_panel *panel)
 {
+	if (gpio_is_valid(panel->esd_err_irq_gpio)) {
+		gpio_free(panel->esd_err_irq_gpio);
+		panel->esd_err_irq_gpio = -EINVAL;
+	}
+	if (gpio_is_valid(panel->esd_err_irq_gpio_second)) {
+		gpio_free(panel->esd_err_irq_gpio_second);
+		panel->esd_err_irq_gpio_second = -EINVAL;
+	}
+
 	drm_panel_remove(&panel->drm_panel);
 
 	/*

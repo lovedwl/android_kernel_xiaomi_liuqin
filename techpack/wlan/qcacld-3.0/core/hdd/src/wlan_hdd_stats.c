@@ -2580,7 +2580,9 @@ static int hdd_populate_wifi_peer_ps_info(struct wifi_peer_stat *data,
 	}
 
 	for (i = 0; i < peer_num; i++) {
-		wifi_peer_info = &data->peer_info[i];
+		wifi_peer_info =
+			(struct wifi_peer_info *)((uint8_t *)data +
+						  sizeof(*data)) + i;
 		peers = nla_nest_start(vendor_event, i);
 
 		if (!peers) {

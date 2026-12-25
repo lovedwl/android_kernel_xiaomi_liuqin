@@ -202,20 +202,25 @@ int fsa4480_switch_event(struct device_node *node, enum fsa_function event)
 {
 	struct i2c_client *client;
 	struct fsa4480 *fsa;
-	int switch_control = 0;
+	unsigned int switch_control = 0;
 	int ret = 0;
 
 	client = of_find_i2c_device_by_node(node);
 	if (!client)
 		return -EINVAL;
 	fsa = i2c_get_clientdata(client);
-	if (!fsa || !fsa->regmap)
+	if (!fsa || !fsa->regmap) {
+		put_device(&client->dev);
 		return -EINVAL;
+	}
 
 	mutex_lock(&fsa->lock);
 	switch (event) {
 	case FSA_MIC_GND_SWAP:
-		regmap_read(fsa->regmap, FSA4480_SWITCH_SELECT, &switch_control);
+		ret = regmap_read(fsa->regmap, FSA4480_SWITCH_SELECT,
+				  &switch_control);
+		if (ret)
+			break;
 		if ((switch_control & 0x07) == 0x07)
 			switch_control = 0x0;
 		else
@@ -238,6 +243,7 @@ int fsa4480_switch_event(struct device_node *node, enum fsa_function event)
 		break;
 	}
 	mutex_unlock(&fsa->lock);
+	put_device(&client->dev);
 
 	return ret;
 }
@@ -249,10 +255,15 @@ static void fsa4480_usbc_analog_setup_switches(struct fsa4480 *fsa)
 
 	if (mode == TYPEC_ACCESSORY_AUDIO || mode == TYPEC_ACCESSORY_NONE) {
 		mutex_lock(&fsa->lock);
-		if (mode == TYPEC_ACCESSORY_AUDIO)
+		if (mode == TYPEC_ACCESSORY_AUDIO) {
 			fsa4480_usbc_update_settings(fsa, 0x00, 0x9F);
-		else
+			fsa->mode = TYPEC_MODE_AUDIO;
+			fsa->svid = 0;
+		} else {
 			fsa4480_usbc_update_settings(fsa, 0x18, 0x98);
+			fsa->mode = TYPEC_STATE_SAFE;
+			fsa->svid = 0;
+		}
 		mutex_unlock(&fsa->lock);
 		blocking_notifier_call_chain(&fsa->notifier, mode, NULL);
 	}
@@ -273,7 +284,7 @@ static int fsa4480_usbc_event_changed(struct notifier_block *nb,
 	struct fsa4480 *fsa = container_of(nb, struct fsa4480, ucsi_nb);
 	enum typec_accessory acc;
 
-	if (!fsa)
+	if (!fsa || !ptr)
 		return -EINVAL;
 	acc = ((struct ucsi_glink_constat_info *)ptr)->acc;
 
@@ -297,15 +308,20 @@ int fsa4480_reg_notifier(struct notifier_block *nb, struct device_node *node)
 	if (!client)
 		return -EINVAL;
 	fsa = i2c_get_clientdata(client);
-	if (!fsa)
+	if (!fsa) {
+		put_device(&client->dev);
 		return -EINVAL;
+	}
 
 	rc = blocking_notifier_chain_register(&fsa->notifier, nb);
-	if (rc)
+	if (rc) {
+		put_device(&client->dev);
 		return rc;
+	}
 	if (atomic_read(&fsa->usbc_mode) == TYPEC_ACCESSORY_AUDIO)
 		fsa4480_usbc_analog_setup_switches(fsa);
 
+	put_device(&client->dev);
 	return rc;
 }
 EXPORT_SYMBOL(fsa4480_reg_notifier);
@@ -314,18 +330,34 @@ int fsa4480_unreg_notifier(struct notifier_block *nb, struct device_node *node)
 {
 	struct i2c_client *client;
 	struct fsa4480 *fsa;
+	bool list_empty;
+	int rc;
 
 	client = of_find_i2c_device_by_node(node);
 	if (!client)
 		return -EINVAL;
 	fsa = i2c_get_clientdata(client);
-	if (!fsa)
+	if (!fsa) {
+		put_device(&client->dev);
 		return -EINVAL;
+	}
 
-	mutex_lock(&fsa->lock);
-	fsa4480_usbc_update_settings(fsa, 0x18, 0x98);
-	mutex_unlock(&fsa->lock);
-	return blocking_notifier_chain_unregister(&fsa->notifier, nb);
+	rc = blocking_notifier_chain_unregister(&fsa->notifier, nb);
+	down_read(&fsa->notifier.rwsem);
+	list_empty = !rcu_access_pointer(fsa->notifier.head);
+	up_read(&fsa->notifier.rwsem);
+
+	if (list_empty &&
+	    atomic_read(&fsa->usbc_mode) == TYPEC_ACCESSORY_AUDIO) {
+		mutex_lock(&fsa->lock);
+		fsa4480_usbc_update_settings(fsa, 0x18, 0x98);
+		fsa->mode = TYPEC_STATE_SAFE;
+		fsa->svid = 0;
+		mutex_unlock(&fsa->lock);
+	}
+
+	put_device(&client->dev);
+	return rc;
 }
 EXPORT_SYMBOL(fsa4480_unreg_notifier);
 

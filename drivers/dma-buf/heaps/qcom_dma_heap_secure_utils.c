@@ -85,8 +85,11 @@ static int qcom_dma_heap_hyp_assign_table(struct sg_table *sgt,
 
 			for (j = 0; j < source_nelems; j++) {
 				oldvm[j].vmid = source_vm_list[j];
-				oldvm[j].perm = qcom_dma_heap_get_vmid_perms(
-						source_vm_list[j]);
+				oldvm[j].perm = (source_nelems == 1 &&
+						 source_vm_list[j] == VMID_HLOS) ?
+						(PERM_READ | PERM_WRITE | PERM_EXEC) :
+						qcom_dma_heap_get_vmid_perms(
+							source_vm_list[j]);
 			}
 			for_each_sg(sgt->sgl, sg, assigned, j) {
 				u64 cur = dst_bits;

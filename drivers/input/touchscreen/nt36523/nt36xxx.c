@@ -65,11 +65,13 @@ static int nvt_pen_charge_state_notifier_callback(struct notifier_block *nb,
 static void nvt_ts_wakeup_gesture_report(uint8_t gesture_id,
 					  const uint8_t *buf);
 static void nvt_ts_pen_gesture_report(uint8_t gesture_id);
-static void nvt_set_gesture_mode(int mode);
+static void __maybe_unused nvt_set_gesture_mode(int mode);
 static void nvt_enable_doubleclick(void);
 static int nvt_extra_proc_init(void);
 static void nvt_extra_proc_deinit(void);
 static bool update_pen_status_enable_last;
+static DEFINE_MUTEX(nvt_irq_wake_lock);
+static bool irq_wake_enabled;
 
 uint32_t ENG_RST_ADDR  = 0x7FFF80;
 uint32_t SWRST_N8_ADDR = 0; //read from dtsi
@@ -103,6 +105,22 @@ void nvt_irq_enable(bool enable)
 			ts->irq_enabled = false;
 		}
 	}
+}
+
+static void nvt_irq_wake_enable(bool enable)
+{
+	if (!ts || !ts->client || !ts->irq_requested)
+		return;
+
+	mutex_lock(&nvt_irq_wake_lock);
+	if (enable && !irq_wake_enabled) {
+		if (!enable_irq_wake(ts->client->irq))
+			irq_wake_enabled = true;
+	} else if (!enable && irq_wake_enabled) {
+		disable_irq_wake(ts->client->irq);
+		irq_wake_enabled = false;
+	}
+	mutex_unlock(&nvt_irq_wake_lock);
 }
 
 static inline int32_t spi_read_write(struct spi_device *client, uint8_t *buf, size_t len , NVT_SPI_RW rw)
@@ -1412,10 +1430,10 @@ static void nvt_ts_wakeup_gesture_report(uint8_t gesture_id, const uint8_t *buf)
 	case 0x0C: case 0x0D: case 0x0E: case 0x0F:
 	case 0x10: case 0x11: case 0x12: case 0x13:
 	case 0x14: case 0x15: case 0x16: case 0x17:
-		keycode = 116; /* KEY_POWER */
+		keycode = KEY_POWER;
 		break;
 	case 0x18:
-		keycode = 143; /* KEY_WAKEUP */
+		keycode = KEY_WAKEUP;
 		break;
 	default:
 		return;
@@ -1454,7 +1472,7 @@ static void nvt_ts_pen_gesture_report(uint8_t gesture_id)
 }
 
 /* Restored from stock 0x4c87c / 0x4421c: double-click wake-up mode. */
-static void nvt_set_gesture_mode(int mode)
+static void __maybe_unused nvt_set_gesture_mode(int mode)
 {
 	if (!ts)
 		return;
@@ -1476,6 +1494,7 @@ static void nvt_enable_doubleclick(void)
 	if (!ts->db_wakeup)
 		return;
 
+	nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_HOST_CMD);
 	if (!CTP_SPI_WRITE(ts->client, buf, 2))
 		msleep(20);
 }
@@ -1705,6 +1724,10 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 	mutex_init(&ts->lock);
 	mutex_init(&ts->xbuf_lock);
 	spin_lock_init(&ts->lifecycle_lock);
+	INIT_WORK(&ts->resume_work, nvt_resume_work);
+	INIT_WORK(&ts->pen_charge_state_change_work,
+		  nvt_pen_charge_state_change_work);
+	irq_wake_enabled = false;
 	ts->is_panel_follower = drm_is_panel_follower(&client->dev);
 	WRITE_ONCE(ts->touch_awake, false);
 
@@ -1796,6 +1819,8 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 		input_set_capability(ts->input_dev, EV_KEY, touch_key_array[retry]);
 	}
 #endif
+	input_set_capability(ts->input_dev, EV_KEY, KEY_POWER);
+	input_set_capability(ts->input_dev, EV_KEY, KEY_WAKEUP);
 
 	sprintf(ts->phys, "input/ts");
 	ts->input_dev->name = NVT_TS_NAME;
@@ -1921,9 +1946,6 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 		ret = -ENOMEM;
 		goto err_alloc_work_thread_failed;
 	}
-	INIT_WORK(&ts->resume_work, nvt_resume_work);
-	INIT_WORK(&ts->pen_charge_state_change_work,
-		  nvt_pen_charge_state_change_work);
 
 	/*
 	 * Register only after every callback-visible resource exists.  If the
@@ -2053,6 +2075,7 @@ static void nvt_ts_remove(struct spi_device *client)
 	pen_charge_state_notifier_unregister_client(&ts->pen_charge_state_notifier);
 	nvt_extra_proc_deinit();
 	nvt_unregister_panel_follower(ts);
+	nvt_irq_wake_enable(false);
 	nvt_irq_enable(false);
 	nvt_destroy_workqueues(ts);
 	if (ts->irq_requested) {
@@ -2089,7 +2112,9 @@ static void nvt_ts_shutdown(struct spi_device *client)
 {
 	NVT_LOG("Shutdown driver...\n");
 
+	pen_charge_state_notifier_unregister_client(&ts->pen_charge_state_notifier);
 	nvt_unregister_panel_follower(ts);
+	nvt_irq_wake_enable(false);
 	nvt_irq_enable(false);
 	nvt_destroy_workqueues(ts);
 }
@@ -2147,12 +2172,14 @@ static int32_t nvt_ts_suspend(struct device *dev)
 
 	if (ts->db_wakeup & 3) {
 		/*---write command to enter "wakeup gesture mode"---*/
+		nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_HOST_CMD);
 		buf[0] = EVENT_MAP_HOST_CMD;
 		buf[1] = 0x13;
 		CTP_SPI_WRITE(ts->client, buf, 2);
-		enable_irq_wake(ts->client->irq);
+		nvt_irq_wake_enable(true);
 
 		msleep(250);
+		nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_HOST_CMD);
 		buf[0] = EVENT_MAP_HOST_CMD;
 		buf[1] = 0x7B;
 		buf[2] = (ts->db_wakeup & 2) >> 1;
@@ -2161,6 +2188,7 @@ static int32_t nvt_ts_suspend(struct device *dev)
 		NVT_LOG("Enabled touch wakeup gesture\n");
 	} else if (!ts->db_wakeup) {
 		/*---write command to enter "deep sleep mode"---*/
+		nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_HOST_CMD);
 		buf[0] = EVENT_MAP_HOST_CMD;
 		buf[1] = 0x11;
 		CTP_SPI_WRITE(ts->client, buf, 2);
@@ -2237,8 +2265,10 @@ static int32_t nvt_ts_resume(struct device *dev)
 	}
 
 	/* Keep every failure path quiescent before taking the SPI mutex. */
-	if (ts->irq_requested)
+	if (ts->irq_requested) {
+		nvt_irq_wake_enable(false);
 		nvt_irq_enable(false);
+	}
 #if NVT_TOUCH_ESD_PROTECT
 	if (nvt_esd_check_wq) {
 		cancel_delayed_work_sync(&nvt_esd_check_work);
@@ -2302,11 +2332,9 @@ static int32_t nvt_ts_resume(struct device *dev)
 	} else {
 		NVT_ERR("IC state may error,caused by suspend/resume flow, please CHECK!!");
 	}
-	if (ts->gesture_command_delayed >= 0){
-		int gesture_mode = ts->gesture_command_delayed;
-
+	if (ts->gesture_command_delayed >= 0) {
+		ts->db_wakeup = ts->gesture_command_delayed;
 		ts->gesture_command_delayed = -1;
-		nvt_set_gesture_mode(gesture_mode);
 		NVT_LOG("execute delayed command, set double click wakeup %d\n", ts->db_wakeup);
 	}
 
@@ -2342,7 +2370,7 @@ static int nvt_pm_suspend(struct device *dev)
 {
 	if (device_may_wakeup(dev) && ts->db_wakeup) {
 		NVT_LOG("enable touch irq wake\n");
-		enable_irq_wake(ts->client->irq);
+		nvt_irq_wake_enable(true);
 	}
 	ts->dev_pm_suspend = true;
 	reinit_completion(&ts->dev_pm_suspend_completion);
@@ -2352,9 +2380,9 @@ static int nvt_pm_suspend(struct device *dev)
 
 static int nvt_pm_resume(struct device *dev)
 {
-	if (device_may_wakeup(dev) && ts->db_wakeup) {
+	if (device_may_wakeup(dev)) {
 		NVT_LOG("disable touch irq wake\n");
-		disable_irq_wake(ts->client->irq);
+		nvt_irq_wake_enable(false);
 	}
 	ts->dev_pm_suspend = false;
 	complete(&ts->dev_pm_suspend_completion);

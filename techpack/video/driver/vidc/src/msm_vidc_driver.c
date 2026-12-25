@@ -1397,6 +1397,8 @@ int msm_vidc_change_inst_state(struct msm_vidc_inst *inst,
 			state_name(request_state));
 
 	inst->state = request_state;
+	if (request_state == MSM_VIDC_OPEN || request_state == MSM_VIDC_ERROR)
+		inst->drc_last_flag_pending = false;
 
 	return 0;
 }
@@ -2043,6 +2045,7 @@ int msm_vidc_state_change_streamoff(struct msm_vidc_inst *inst, u32 type)
 		}
 	} else if (type == OUTPUT_MPLANE) {
 		if (inst->state == MSM_VIDC_START_OUTPUT) {
+			inst->drc_last_flag_pending = false;
 			new_state = MSM_VIDC_OPEN;
 		} else if (inst->state == MSM_VIDC_START ||
 				   inst->state == MSM_VIDC_DRAIN ||

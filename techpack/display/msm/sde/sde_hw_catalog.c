@@ -3630,40 +3630,51 @@ static int _sde_vbif_populate_qos_parsing(struct sde_mdss_cfg *sde_cfg,
 	struct sde_vbif_cfg *vbif, struct sde_prop_value *prop_value, int *prop_count)
 {
 	int i, j, prop_index = VBIF_QOS_RT_REMAP;
-	u32 entries;
+	u32 nlvl = sde_cfg->vbif_qos_nlvl;
+	u32 entries = 2 * nlvl;
 
 	for (i = VBIF_RT_CLIENT; ((i < VBIF_MAX_CLIENT) && (prop_index < VBIF_PROP_MAX));
 						i++, prop_index++) {
-		vbif->qos_tbl[i].count = prop_count[prop_index];
-		SDE_DEBUG("qos_tbl[%d].count=%u\n", i, vbif->qos_tbl[i].count);
+		int raw_count = prop_count[prop_index];
 
-		/*
-		 * liuqin: the Xiaomi 5.10 DT tables carry vbif_qos_nlvl (=8)
-		 * entries, not the 2 * vbif_qos_nlvl this 6.12 code expects
-		 * (dmesg: invalid qos table for client:0..3, prop:9..12).
-		 * Use the actual DT table length.
-		 */
-		entries = prop_count[prop_index];
-		if (!entries)
-			entries = 2 * sde_cfg->vbif_qos_nlvl;
-		if (vbif->qos_tbl[i].count == entries) {
-			vbif->qos_tbl[i].priority_lvl = kcalloc(entries, sizeof(u32), GFP_KERNEL);
-			if (!vbif->qos_tbl[i].priority_lvl) {
-				vbif->qos_tbl[i].count = 0;
-				return -ENOMEM;
-			}
-		} else if (vbif->qos_tbl[i].count) {
+		SDE_DEBUG("qos_tbl[%d].count=%d\n", i, raw_count);
+
+		if (!raw_count) {
+			vbif->qos_tbl[i].count = 0;
+			vbif->qos_tbl[i].priority_lvl = NULL;
+			continue;
+		}
+
+		if (raw_count != entries && raw_count != nlvl) {
 			vbif->qos_tbl[i].count = 0;
 			vbif->qos_tbl[i].priority_lvl = NULL;
 			SDE_ERROR("invalid qos table for client:%d, prop:%d\n", i, prop_index);
 			continue;
 		}
 
-		for (j = 0; j < vbif->qos_tbl[i].count; j++) {
+		vbif->qos_tbl[i].priority_lvl = kcalloc(entries, sizeof(u32), GFP_KERNEL);
+		if (!vbif->qos_tbl[i].priority_lvl) {
+			vbif->qos_tbl[i].count = 0;
+			return -ENOMEM;
+		}
+
+		for (j = 0; j < raw_count; j++) {
 			vbif->qos_tbl[i].priority_lvl[j] =
 					PROP_VALUE_ACCESS(prop_value, prop_index, j);
 			SDE_DEBUG("client:%d, prop:%d, lvl[%d]=%u\n", i, prop_index, j,
 					vbif->qos_tbl[i].priority_lvl[j]);
+		}
+
+		/*
+		 * liuqin: stock 5.10 DT tables carry a single vbif_qos_nlvl (=8)
+		 * table instead of separate RP_REMAP + LVL_REMAP halves (=16).
+		 * Duplicate [0..nlvl-1] into [nlvl..2*nlvl-1] so
+		 * sde_vbif_set_qos_remap() programs all 8 hardware levels.
+		 */
+		if (raw_count == nlvl) {
+			for (j = 0; j < nlvl; j++)
+				vbif->qos_tbl[i].priority_lvl[nlvl + j] =
+						vbif->qos_tbl[i].priority_lvl[j];
 		}
 
 		vbif->qos_tbl[i].count = entries;

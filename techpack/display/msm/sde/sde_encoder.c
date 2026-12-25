@@ -5654,7 +5654,7 @@ int sde_encoder_vid_wait_for_active(struct drm_encoder *drm_enc)
 					phys->hw_intf);
 			if (ln_cnt > min_ln_cnt && ln_cnt < max_ln_cnt)
 				return 0;
-			udelay(800);
+			usleep_range(200, 250);
 		}
 		return -EINVAL;
 	}

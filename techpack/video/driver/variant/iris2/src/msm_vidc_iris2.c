@@ -327,17 +327,6 @@ static int __enable_regulator_iris2(struct msm_vidc_core *core,
 		pm_runtime_put_noidle(&core->pdev->dev);
 		return rc;
 	}
-
-	/*
-	 * 6.12 genpd port: the mainline power domains are not regulators, so
-	 * the vendor "hand off regulator control to hw" step has no
-	 * qcom,support-hw-trigger regulator to run on and handoff_done
-	 * would stay false forever.  Mark it here so __sys_set_power_control()
-	 * actually sends the HFI intraframe power-collapse command instead
-	 * of returning early ("skipping as power control hanfoff was not done").
-	 */
-	if (!strcmp(reg_name, "vcodec"))
-		core->handoff_done = true;
 	d_vpr_h("%s: enabled power domain for %s\n", __func__, reg_name);
 
 	return 0;

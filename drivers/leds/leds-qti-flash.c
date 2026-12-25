@@ -1845,7 +1845,13 @@ static int qti_flash_led_probe(struct platform_device *pdev)
 			return -EINVAL;
 		}
 		led->base = reg;
-		regmap_update_bits(led->regmap, reg + 66, 0x7f, 0x0f);
+		rc = regmap_update_bits(led->regmap, reg + 66, 0x7f, 0x0f);
+		if (rc < 0) {
+			pr_err("Failed to configure external-led reg 0x%x, rc=%d\n",
+				reg + 66, rc);
+			return rc;
+		}
+		dev_set_drvdata(&pdev->dev, led);
 		pr_info("qti_flash_led_external_setup\n");
 		return 0;
 	}
@@ -1877,6 +1883,9 @@ static void qti_flash_led_remove(struct platform_device *pdev)
 {
 	struct qti_flash_led *led = dev_get_drvdata(&pdev->dev);
 	int i, j;
+
+	if (!led)
+		return;
 
 	if (led->batt_psy)
 		power_supply_put(led->batt_psy);

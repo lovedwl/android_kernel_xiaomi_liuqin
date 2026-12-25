@@ -84,12 +84,14 @@ struct error_node {
  * struct hash_key_data - Single node of entry in hash table
  *
  * @key  : Unique key used to hash to table
+ * @tbl  : Table identifier for this entry
  * @data : Data to be saved
  * @refcount : Reference count of the hash entry
  * @node : Hash list member used to append this node to table
  */
 struct hash_key_data {
 	u32 key;
+	u32 tbl;
 	void *data;
 	struct kref refcount;
 	struct hlist_node node;

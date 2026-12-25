@@ -2734,8 +2734,12 @@ static void __flush_debug_queue(struct iris_hfi_device *device, u8 *packet)
 			 * from the message fixes this to print it in a single
 			 * line.
 			 */
-			pkt->rg_msg_data[pkt->msg_size-1] = '\0';
-			dprintk(log_level, "%s", &pkt->rg_msg_data[1]);
+			if (pkt->msg_size > 1) {
+				u8 *msg_data = &pkt->rg_msg_data[0];
+
+				msg_data[pkt->msg_size - 1] = '\0';
+				dprintk(log_level, "%s", &msg_data[1]);
+			}
 		}
 	}
 #undef SKIP_INVALID_PKT

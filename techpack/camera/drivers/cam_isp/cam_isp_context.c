@@ -1364,8 +1364,6 @@ static void __cam_isp_ctx_send_sof_timestamp_frame_header(
 
 static void cam_isp_detect_framerate(struct cam_isp_context *ctx_isp,
 	uint32_t frame_interval);
-void cam_isp_GetFrameBatchsize(struct cam_isp_context *ctx_isp,
-	struct cam_packet *packet);
 
 static void __cam_isp_ctx_send_sof_timestamp(
 	struct cam_isp_context *ctx_isp, uint64_t request_id,
@@ -1420,9 +1418,9 @@ end:
 }
 
 /*
- * Xiaomi MI-CAM-PERF additions (stock camera.ko __cam_isp_ctx_send_sof_timestamp
- * @0xdd484 calls cam_isp_detect_framerate @0xd812c; cam_isp_GetFrameBatchsize
- * @0xd8274).  Minimal port using the added cam_isp_context fps_* fields.
+ * Xiaomi MI-CAM-PERF addition (stock camera.ko __cam_isp_ctx_send_sof_timestamp
+ * @0xdd484 calls cam_isp_detect_framerate @0xd812c).  Minimal port using the
+ * added cam_isp_context fps_* fields.
  */
 static void cam_isp_detect_framerate(struct cam_isp_context *ctx_isp,
 	uint32_t frame_interval)
@@ -1443,11 +1441,15 @@ static void cam_isp_detect_framerate(struct cam_isp_context *ctx_isp,
 
 	if ((ctx_isp->frame_id % frame_interval) == 1) {
 		ctx_isp->fps_last_sof_ts = ctx_isp->sof_timestamp_val;
+		ctx_isp->fps_last_frame_id = ctx_isp->frame_id;
 	} else if ((ctx_isp->frame_id % frame_interval) == 0) {
-		uint64_t span = ctx_isp->sof_timestamp_val - ctx_isp->fps_last_sof_ts;
-		uint64_t frames = ctx_isp->frame_id - ctx_isp->fps_last_frame_id;
+		if (ctx_isp->sof_timestamp_val > ctx_isp->fps_last_sof_ts &&
+		    ctx_isp->frame_id > ctx_isp->fps_last_frame_id) {
+			uint64_t span = ctx_isp->sof_timestamp_val -
+					ctx_isp->fps_last_sof_ts;
+			uint64_t frames = ctx_isp->frame_id -
+					  ctx_isp->fps_last_frame_id;
 
-		if (frames && span)
 			CAM_DBG(CAM_ISP,
 				"link hdl 0x%x frame number %lld Time Span(ms):%lld Frame rate(fps):%lld ctx %d",
 				ctx->link_hdl,
@@ -1455,39 +1457,8 @@ static void cam_isp_detect_framerate(struct cam_isp_context *ctx_isp,
 				(long long)(span / 1000000),
 				(long long)(frames * 1000 / (span / 1000000 + 1)),
 				ctx->ctx_id);
+		}
 	}
-}
-
-void cam_isp_GetFrameBatchsize(struct cam_isp_context *ctx_isp,
-	struct cam_packet *packet)
-{
-	uint8_t *v4;
-	uintptr_t cpu_addr = 0;
-	size_t len = 0;
-	uint32_t v7;
-	uint32_t *v9;
-	uint32_t v8 = 0;
-
-	if (!ctx_isp || !packet)
-		return;
-	v4 = (uint8_t *)packet + packet->cmd_buf_offset;
-	if (*(uint32_t *)(v4 + 124) != 12)
-		return;
-	if (cam_mem_get_cpu_buf(*(uint32_t *)(v4 + 104), &cpu_addr, &len))
-		return;
-	v7 = *(uint32_t *)(v4 + 56 + 60);
-	if (!v7)
-		return;
-	v9 = (uint32_t *)(cpu_addr + *(uint32_t *)(v4 + 56 + 52));
-	while ((uint8_t)*v9) {
-		uint32_t v10 = (((*v9 >> 8) + 3) & 0x1FFFFFC) + 4;
-
-		v8 += v10;
-		v9 = (uint32_t *)((uint8_t *)v9 + v10);
-		if (v8 >= v7)
-			return;
-	}
-	*(uint32_t *)((uint8_t *)ctx_isp + 540) = v9[65] + 1;
 }
 
 static void __cam_isp_ctx_handle_buf_done_fail_log(

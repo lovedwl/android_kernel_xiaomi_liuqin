@@ -16,6 +16,7 @@
 #include "camera_main.h"
 
 /* Xiaomi i2c-flash kobject/sysfs (stock symbols 0x14824c..0x14ab38) */
+static DEFINE_MUTEX(i2c_flash_lock);
 static int i2c_flash_brightness;
 static int i2c_flash_switch;
 static int i2c_flash_status;
@@ -24,7 +25,6 @@ static struct cam_flash_ctrl *fctrl_flash_aux;
 static struct kobject *i2c_flash_kobj;
 
 static int cam_flash_i2c_driver_set_torch(unsigned int a1);
-static int cam_flash_i2c_apply_aux_setting(struct i2c_settings_array *i2c_set);
 
 static ssize_t led_brightness_show(struct kobject *kobj,
 	struct kobj_attribute *attr, char *buf)
@@ -52,21 +52,38 @@ static ssize_t led_switch_show(struct kobject *kobj,
 static ssize_t led_switch_store(struct kobject *kobj,
 	struct kobj_attribute *attr, const char *buf, size_t count)
 {
-	int val;
+	int val, rc;
 
 	if (kstrtoint(buf, 10, &val))
 		return -EINVAL;
+
+	mutex_lock(&i2c_flash_lock);
 	i2c_flash_switch = val;
 	if (!val) {
 		i2c_flash_status = 0;
+		mutex_unlock(&i2c_flash_lock);
 		return count;
 	}
 	if (fctrl_flash && fctrl_flash_aux) {
-		camera_io_init(&fctrl_flash->io_master_info);
-		camera_io_init(&fctrl_flash_aux->io_master_info);
+		rc = camera_io_init(&fctrl_flash->io_master_info);
+		if (rc) {
+			CAM_ERR(CAM_FLASH, "fctrl_flash io_init failed rc=%d", rc);
+			mutex_unlock(&i2c_flash_lock);
+			return rc;
+		}
+		rc = camera_io_init(&fctrl_flash_aux->io_master_info);
+		if (rc) {
+			CAM_ERR(CAM_FLASH, "fctrl_flash_aux io_init failed rc=%d", rc);
+			camera_io_release(&fctrl_flash->io_master_info);
+			mutex_unlock(&i2c_flash_lock);
+			return rc;
+		}
 		cam_flash_i2c_driver_set_torch(val);
 		i2c_flash_status = 1;
+		camera_io_release(&fctrl_flash_aux->io_master_info);
+		camera_io_release(&fctrl_flash->io_master_info);
 	}
+	mutex_unlock(&i2c_flash_lock);
 	return count;
 }
 
@@ -85,24 +102,6 @@ static struct attribute_group i2c_flash_attr_group = {
 	.attrs = i2c_flash_attrs,
 };
 
-static void update_i2c_flash_brightness(struct i2c_settings_array *i2c_set)
-{
-	struct i2c_settings_list *i2c_list;
-	int i;
-
-	if (!i2c_set)
-		return;
-	list_for_each_entry(i2c_list, &i2c_set->list_head, list) {
-		for (i = 0; i < i2c_list->i2c_settings.size; i++) {
-			u32 addr = i2c_list->i2c_settings.reg_setting[i].reg_addr;
-			u32 val = i2c_list->i2c_settings.reg_setting[i].reg_data;
-
-			if (addr == 5 || addr == 6)
-				i2c_flash_brightness = val;
-		}
-	}
-}
-
 static int cam_flash_i2c_driver_set_torch(unsigned int a1)
 {
 	CAM_INFO(CAM_FLASH, "i2c flash set torch %u", a1);
@@ -110,26 +109,19 @@ static int cam_flash_i2c_driver_set_torch(unsigned int a1)
 	return 0;
 }
 
-static int cam_flash_i2c_apply_aux_setting(struct i2c_settings_array *i2c_set)
+static void cam_flash_i2c_sysfs_cleanup(void)
 {
-	struct i2c_settings_list *i2c_list;
-	int rc = 0;
+	struct kobject *kobj;
 
-	if (!fctrl_flash_aux)
-		return 0;
-	update_i2c_flash_brightness(i2c_set);
-	list_for_each_entry(i2c_list, &i2c_set->list_head, list) {
-		rc = cam_sensor_util_i2c_apply_setting(
-			&fctrl_flash_aux->io_master_info, i2c_list);
-		if (rc)
-			break;
+	mutex_lock(&i2c_flash_lock);
+	kobj = i2c_flash_kobj;
+	i2c_flash_kobj = NULL;
+	mutex_unlock(&i2c_flash_lock);
+
+	if (kobj) {
+		sysfs_remove_group(kobj, &i2c_flash_attr_group);
+		kobject_put(kobj);
 	}
-	if (fctrl_flash) {
-		list_for_each_entry(i2c_list, &i2c_set->list_head, list)
-			cam_sensor_util_i2c_apply_setting(
-				&fctrl_flash->io_master_info, i2c_list);
-	}
-	return rc;
 }
 
 static int32_t cam_flash_driver_cmd(struct cam_flash_ctrl *fctrl,
@@ -884,18 +876,30 @@ static int cam_flash_i2c_component_bind(struct device *dev,
 	 * @0x149b38): cell-index 7 -> fctrl_flash, 6 -> fctrl_flash_aux;
 	 * create /sys/kernel/cam-i2c-flash/{led_brightness,led_switch}.
 	 */
+	mutex_lock(&i2c_flash_lock);
 	if (fctrl->soc_info.index == 7)
 		fctrl_flash = fctrl;
 	else if (fctrl->soc_info.index == 6)
 		fctrl_flash_aux = fctrl;
 
 	if (!i2c_flash_kobj) {
-		i2c_flash_kobj = kobject_create_and_add("cam-i2c-flash",
-								kernel_kobj);
-		if (i2c_flash_kobj)
-			sysfs_create_group(i2c_flash_kobj,
-					   &i2c_flash_attr_group);
+		struct kobject *kobj;
+
+		kobj = kobject_create_and_add("cam-i2c-flash", kernel_kobj);
+		if (kobj) {
+			int sysfs_rc = sysfs_create_group(kobj,
+							  &i2c_flash_attr_group);
+			if (sysfs_rc) {
+				CAM_ERR(CAM_FLASH,
+					"Failed to create i2c flash sysfs group: %d",
+					sysfs_rc);
+				kobject_put(kobj);
+			} else {
+				i2c_flash_kobj = kobj;
+			}
+		}
 	}
+	mutex_unlock(&i2c_flash_lock);
 
 	return rc;
 
@@ -912,6 +916,7 @@ static void cam_flash_i2c_component_unbind(struct device *dev,
 {
 	struct i2c_client     *client = NULL;
 	struct cam_flash_ctrl *fctrl = NULL;
+	struct kobject        *kobj = NULL;
 
 	client = container_of(dev, struct i2c_client, dev);
 	if (!client) {
@@ -928,6 +933,22 @@ static void cam_flash_i2c_component_unbind(struct device *dev,
 	}
 
 	CAM_INFO(CAM_FLASH, "i2c driver remove invoked");
+	mutex_lock(&i2c_flash_lock);
+	if (fctrl_flash == fctrl)
+		fctrl_flash = NULL;
+	if (fctrl_flash_aux == fctrl)
+		fctrl_flash_aux = NULL;
+	if (!fctrl_flash && !fctrl_flash_aux) {
+		kobj = i2c_flash_kobj;
+		i2c_flash_kobj = NULL;
+	}
+	mutex_unlock(&i2c_flash_lock);
+
+	if (kobj) {
+		sysfs_remove_group(kobj, &i2c_flash_attr_group);
+		kobject_put(kobj);
+	}
+
 	/*Free Allocated Mem */
 	kfree(fctrl->i2c_data.per_frame);
 	fctrl->i2c_data.per_frame = NULL;
@@ -1062,6 +1083,7 @@ void cam_flash_exit_module(void)
 {
 	platform_driver_unregister(&cam_flash_platform_driver);
 	i2c_del_driver(&cam_flash_i2c_driver);
+	cam_flash_i2c_sysfs_cleanup();
 }
 
 MODULE_DESCRIPTION("CAM FLASH");

@@ -2530,10 +2530,10 @@ static void fastrpc_notify_drivers(struct fastrpc_apps *me, int cid)
 
 	spin_lock_irqsave(&me->hlock, irq_flags);
 	hlist_for_each_entry_safe(fl, n, &me->drivers, hn) {
-		if (fl->cid == cid) {
-			fastrpc_queue_pd_status(fl, cid, FASTRPC_DSP_SSR, 0);
+		if (fl->cid == cid)
 			fastrpc_notify_users(fl);
-		}
+		else if (fl->cid == NOTIF_DEV_CID)
+			fastrpc_queue_pd_status(fl, cid, FASTRPC_DSP_SSR, 0);
 	}
 	spin_unlock_irqrestore(&me->hlock, irq_flags);
 }
@@ -2594,6 +2594,24 @@ static void fastrpc_context_list_dtor(struct fastrpc_file *fl)
 		if (ctxfree)
 			context_free(ctxfree);
 	} while (ctxfree);
+	{
+		struct smq_notif_rsp *inotif, *notif_n;
+		LIST_HEAD(notif_free);
+		unsigned long flags;
+
+		spin_lock_irqsave(&fl->proc_state_notif.nqlock, flags);
+		list_for_each_entry_safe(inotif, notif_n, &clst->notif_queue,
+					 notifn) {
+			list_move_tail(&inotif->notifn, &notif_free);
+			atomic_sub(1, &fl->proc_state_notif.notif_queue_count);
+		}
+		spin_unlock_irqrestore(&fl->proc_state_notif.nqlock, flags);
+
+		list_for_each_entry_safe(inotif, notif_n, &notif_free, notifn) {
+			list_del_init(&inotif->notifn);
+			kfree(inotif);
+		}
+	}
 }
 
 static int fastrpc_file_free(struct fastrpc_file *fl);
@@ -4548,6 +4566,8 @@ static int fastrpc_release_current_dsp_process(struct fastrpc_file *fl)
 	remote_arg_t ra[1];
 	int tgid = 0;
 	int cid = -1;
+	int subsys_state;
+	bool should_wait;
 	unsigned long irq_flags = 0;
 
 	if (!fl) {
@@ -4570,9 +4590,17 @@ static int fastrpc_release_current_dsp_process(struct fastrpc_file *fl)
 		err = -ENODEV;
 		goto bail;
 	}
-	VERIFY(err, fl->apps->channel[cid].subsystemstate != SUBSYSTEM_RESTARTING);
-	if (err) {
+	spin_lock_irqsave(&fl->apps->hlock, irq_flags);
+	subsys_state = fl->apps->channel[cid].subsystemstate;
+	should_wait = (subsys_state == SUBSYSTEM_RESTARTING) &&
+		      !hlist_unhashed(&fl->hn);
+	spin_unlock_irqrestore(&fl->apps->hlock, irq_flags);
+	if (should_wait) {
 		wait_for_completion(&fl->shutdown);
+		err = -ECONNRESET;
+		goto bail;
+	}
+	if (subsys_state != SUBSYSTEM_UP) {
 		err = -ECONNRESET;
 		goto bail;
 	}
@@ -5665,6 +5693,7 @@ skip_dump_wait:
 	spin_unlock_irqrestore(&fl->apps->hlock, irq_flags);
 
 	if (!fl->sctx) {
+		fastrpc_context_list_dtor(fl);
 		kfree(fl);
 		return 0;
 	}
@@ -7078,20 +7107,27 @@ static int fastrpc_restart_notifier_cb(struct notifier_block *nb,
 		mutex_lock(&me->channel[cid].smd_mutex);
 		ctx->ssrcount++;
 		ctx->issubsystemup = 0;
+		spin_lock_irqsave(&me->hlock, irq_flags);
 		ctx->subsystemstate = SUBSYSTEM_RESTARTING;
+		hlist_for_each_entry_safe(fl, n, &me->drivers, hn) {
+			if (fl->cid != cid)
+				continue;
+			reinit_completion(&fl->shutdown);
+		}
+		spin_unlock_irqrestore(&me->hlock, irq_flags);
 		mutex_unlock(&me->channel[cid].smd_mutex);
 		if (cid == RH_CID)
 			me->staticpd_flags = 0;
 		break;
 	case QCOM_SSR_AFTER_SHUTDOWN:
 		spin_lock_irqsave(&me->hlock, irq_flags);
+		ctx->subsystemstate = SUBSYSTEM_DOWN;
 		hlist_for_each_entry_safe(fl, n, &me->drivers, hn) {
 			if (fl->cid != cid)
 				continue;
-			complete(&fl->shutdown);
+			complete_all(&fl->shutdown);
 		}
 		spin_unlock_irqrestore(&me->hlock, irq_flags);
-		ctx->subsystemstate = SUBSYSTEM_DOWN;
 		if (cid == RH_CID) {
 			if (me->ramdump_handle)
 				me->channel[RH_CID].ramdumpenabled = 1;
@@ -7121,7 +7157,9 @@ static int fastrpc_restart_notifier_cb(struct notifier_block *nb,
 		pr_info("adsprpc: %s: %s subsystem is up\n",
 			__func__, gcinfo[cid].subsys);
 		ctx->issubsystemup = 1;
+		spin_lock_irqsave(&me->hlock, irq_flags);
 		ctx->subsystemstate = SUBSYSTEM_UP;
+		spin_unlock_irqrestore(&me->hlock, irq_flags);
 		break;
 	default:
 		break;
