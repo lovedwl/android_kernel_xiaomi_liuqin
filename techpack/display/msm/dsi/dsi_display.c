@@ -939,6 +939,33 @@ void dsi_display_toggle_error_interrupt_status(struct dsi_display * display, boo
 	}
 }
 
+void dsi_display_esd_irq_ctrl(struct dsi_display *display, bool enable)
+{
+	struct dsi_panel *panel;
+
+	if (!display || !display->panel)
+		return;
+	panel = display->panel;
+	if (panel->esd_err_irq <= 0 && panel->esd_err_irq_second <= 0)
+		return;
+	if (panel->esd_err_irq_enabled == enable)
+		return;
+
+	if (panel->esd_err_irq > 0) {
+		if (enable)
+			enable_irq(panel->esd_err_irq);
+		else
+			disable_irq(panel->esd_err_irq);
+	}
+	if (panel->esd_err_irq_second > 0) {
+		if (enable)
+			enable_irq(panel->esd_err_irq_second);
+		else
+			disable_irq(panel->esd_err_irq_second);
+	}
+	panel->esd_err_irq_enabled = enable;
+}
+
 int dsi_display_check_status(struct drm_connector *connector, void *display,
 					bool te_check_override)
 {
@@ -965,6 +992,9 @@ int dsi_display_check_status(struct drm_connector *connector, void *display,
 		goto release_panel_lock;
 
 	status_mode = panel->esd_config.status_mode;
+
+	if (status_mode == ESD_MODE_IRQ)
+		goto release_panel_lock;
 
 	if ((status_mode == ESD_MODE_SW_SIM_SUCCESS) || is_sim_panel(display))
 		goto release_panel_lock;

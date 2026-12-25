@@ -1805,9 +1805,9 @@ void reg_dmav2_setup_dspp_sixzonev2(struct sde_hw_dspp *ctx, void *cfg)
 		return;
 	}
 
-	/* 384 LUT entries * 5 components (hue, sat_low, sat_med, sat_high, value)
-	* 16 bit per LUT entry */
-	len = SIXZONE_LUT_SIZE * 5 * sizeof(u16);
+	/* 384 LUT entries * 3 components (hue, sat_low/value);
+	 * stock 5.10 drm_msm_sixzone is 3104 bytes and has no curve_p2. */
+	len = SIXZONE_LUT_SIZE * 3 * sizeof(u16);
 	/* Data size must be aligned with word size AND LUT transfer size */
 	transfer_size_bytes = LUTBUS_SIXZONE_TRANS_SIZE * sizeof(u32);
 	if (len % transfer_size_bytes)
@@ -1820,14 +1820,12 @@ void reg_dmav2_setup_dspp_sixzonev2(struct sde_hw_dspp *ctx, void *cfg)
 	}
 
 	for (j = 0, k = 0; j < SIXZONE_LUT_SIZE; j++) {
-		/* p0 --> hue, p1 --> sat_low/value, p2 --> sat_mid/sat_high */
+		/* p0 --> hue, p1 --> sat_low/value */
 		/* 16 bit per LUT entry and MSB aligned to allow expansion,
 		* hence, sw need to left shift 4 bits before sending to HW.
 		*/
 		data[k++] = (u16) (sixzone->curve[j].p0 << 4);
 		data[k++] = (u16) ((sixzone->curve[j].p1 >> 16) << 4);
-		data[k++] = (u16) (sixzone->curve_p2[j] << 4);
-		data[k++] = (u16) ((sixzone->curve_p2[j] >> 16) << 4);
 		data[k++] = (u16) (sixzone->curve[j].p1 << 4);
 	}
 
@@ -1872,26 +1870,6 @@ void reg_dmav2_setup_dspp_sixzonev2(struct sde_hw_dspp *ctx, void *cfg)
 	rc = dma_ops->setup_payload(&dma_write_cfg);
 	if (rc) {
 		DRM_ERROR("write sixzone adjust p1 failed ret %d\n", rc);
-		goto exit;
-	}
-
-	REG_DMA_SETUP_OPS(dma_write_cfg,
-		ctx->cap->sblk->sixzone.base + SIXZONE_SAT_PWL0_OFF,
-		&sixzone->sat_adjust_p0, sizeof(u32),
-		REG_SINGLE_WRITE, 0, 0, 0);
-	rc = dma_ops->setup_payload(&dma_write_cfg);
-	if (rc) {
-		DRM_ERROR("write sixzone saturation adjust p0 failed ret %d\n", rc);
-		goto exit;
-	}
-
-	REG_DMA_SETUP_OPS(dma_write_cfg,
-		ctx->cap->sblk->sixzone.base + SIXZONE_SAT_PWL1_OFF,
-		&sixzone->sat_adjust_p1, sizeof(u32),
-		REG_SINGLE_WRITE, 0, 0, 0);
-	rc = dma_ops->setup_payload(&dma_write_cfg);
-	if (rc) {
-		DRM_ERROR("write sixzone saturation adjust p1 failed ret %d\n", rc);
 		goto exit;
 	}
 

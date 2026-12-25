@@ -174,6 +174,7 @@ enum esd_check_status_mode {
 	ESD_MODE_REG_READ,
 	ESD_MODE_SW_BTA,
 	ESD_MODE_PANEL_TE,
+	ESD_MODE_IRQ,
 	ESD_MODE_SW_SIM_SUCCESS,
 	ESD_MODE_SW_SIM_FAILURE,
 	ESD_MODE_MAX
@@ -245,6 +246,14 @@ struct dsi_panel {
 	struct dsi_pinctrl_info pinctrl;
 	struct drm_panel_hdr_properties hdr_props;
 	struct drm_panel_esd_config esd_config;
+	/* Xiaomi mi,esd-err-irq-gpio[-second] ESD error IRQ state */
+	int esd_err_irq_gpio;
+	int esd_err_irq;
+	unsigned long esd_err_irq_flags;
+	int esd_err_irq_gpio_second;
+	int esd_err_irq_second;
+	unsigned long esd_err_irq_flags_second;
+	bool esd_err_irq_enabled;
 
 	struct dsi_parser_utils utils;
 

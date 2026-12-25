@@ -21,6 +21,7 @@
 #include "sde_vm.h"
 #include <drm/drm_probe_helper.h>
 #include <linux/version.h>
+#include <linux/interrupt.h>
 
 #define BL_NODE_NAME_SIZE 32
 #define HDR10_PLUS_VSIF_TYPE_CODE      0x81
@@ -2758,6 +2759,65 @@ static void _sde_connector_report_panel_dead(struct sde_connector *conn,
 			conn->base.base.id, conn->encoder->base.id);
 }
 
+static irqreturn_t sde_connector_esd_err_irq_handler(int irq, void *data)
+{
+	struct sde_connector *c_conn = data;
+	struct dsi_display *display;
+
+	if (!c_conn || !c_conn->display)
+		return IRQ_HANDLED;
+	display = c_conn->display;
+	if (!display->panel || !display->panel->panel_initialized)
+		return IRQ_HANDLED;
+	if (atomic_read(&display->panel->esd_recovery_pending))
+		return IRQ_HANDLED;
+	atomic_set(&display->panel->esd_recovery_pending, 1);
+	SDE_ERROR("esd err irq triggered, report PANEL_DEAD\n");
+	_sde_connector_report_panel_dead(c_conn, false);
+	return IRQ_HANDLED;
+}
+
+void sde_connector_register_esd_irq(struct sde_connector *c_conn)
+{
+	struct dsi_display *display;
+	struct dsi_panel *panel;
+	int rc;
+
+	if (!c_conn || !c_conn->display)
+		return;
+	display = c_conn->display;
+	panel = display->panel;
+	if (!panel)
+		return;
+
+	if (panel->esd_err_irq > 0) {
+		rc = request_threaded_irq(panel->esd_err_irq, NULL,
+				sde_connector_esd_err_irq_handler,
+				panel->esd_err_irq_flags,
+				"esd_err_irq", c_conn);
+		if (rc) {
+			SDE_ERROR("failed to register esd err irq %d, rc=%d\n",
+					panel->esd_err_irq, rc);
+			panel->esd_err_irq = -1;
+		} else {
+			disable_irq(panel->esd_err_irq);
+		}
+	}
+	if (panel->esd_err_irq_second > 0) {
+		rc = request_threaded_irq(panel->esd_err_irq_second, NULL,
+				sde_connector_esd_err_irq_handler,
+				panel->esd_err_irq_flags_second,
+				"esd_err_irq_second", c_conn);
+		if (rc) {
+			SDE_ERROR("failed to register esd err irq second %d, rc=%d\n",
+					panel->esd_err_irq_second, rc);
+			panel->esd_err_irq_second = -1;
+		} else {
+			disable_irq(panel->esd_err_irq_second);
+		}
+	}
+}
+
 const char *sde_conn_get_topology_name(struct drm_connector *conn,
 		struct msm_display_topology topology)
 {
@@ -3498,6 +3558,9 @@ struct drm_connector *sde_connector_init(struct drm_device *dev,
 
 	INIT_DELAYED_WORK(&c_conn->status_work,
 			sde_connector_check_status_work);
+
+	if (connector_type == DRM_MODE_CONNECTOR_DSI)
+		sde_connector_register_esd_irq(c_conn);
 
 	return &c_conn->base;
 
