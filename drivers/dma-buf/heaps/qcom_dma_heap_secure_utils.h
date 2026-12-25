@@ -20,5 +20,6 @@ int get_vmperm_from_ion_flags(unsigned long flags, int **vmids, int **perms, u32
 int hyp_assign_from_flags(u64 base, u64 size, unsigned long flags);
 bool qcom_is_buffer_hlos_accessible(unsigned long flags);
 int get_secure_vmid(unsigned long flags);
+u32 qcom_dma_heap_get_vmid_perms(u32 vmid);
 
 #endif /* _QCOM_DMA_HEAP_SECURE_UTILS_H */

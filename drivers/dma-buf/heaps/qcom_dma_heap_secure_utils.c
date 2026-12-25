@@ -6,6 +6,84 @@
 #include <linux/slab.h>
 #include <soc/qcom/secure_buffer.h>
 #include <linux/qcom_dma_heap.h>
+#include <linux/firmware/qcom/qcom_scm.h>
+
+/*
+ * 6.12 port: CONFIG_QCOM_SECURE_BUFFER does not exist in this tree, so
+ * <soc/qcom/secure_buffer.h> only provides -EINVAL stubs.  Implement the
+ * subset needed by the QCOM DMA-BUF secure heap on top of mainline
+ * qcom_scm_assign_mem().  Mainline takes one contiguous region per SCM
+ * call, so walk the scatterlist and assign each segment.
+ */
+static int qcom_dma_heap_hyp_assign_table(struct sg_table *sgt,
+		u32 *source_vm_list, int source_nelems,
+		int *dest_vmids, int *dest_perms, int dest_nelems)
+{
+	struct qcom_scm_vmperm *newvm;
+	struct scatterlist *sg;
+	u64 src_bits = 0;
+	int i, ret = 0;
+
+	if (!sgt || !sgt->sgl || !sgt->nents || !source_vm_list ||
+	    !source_nelems || !dest_vmids || !dest_perms || !dest_nelems)
+		return -EINVAL;
+
+	newvm = kcalloc(dest_nelems, sizeof(*newvm), GFP_KERNEL);
+	if (!newvm)
+		return -ENOMEM;
+
+	for (i = 0; i < source_nelems; i++)
+		src_bits |= BIT(source_vm_list[i]);
+	for (i = 0; i < dest_nelems; i++) {
+		newvm[i].vmid = dest_vmids[i];
+		newvm[i].perm = dest_perms[i];
+	}
+
+	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
+		u64 src = src_bits;
+
+		if (!sg->length)
+			continue;
+		ret = qcom_scm_assign_mem(sg_phys(sg), sg->length, &src,
+					  newvm, dest_nelems);
+		if (ret) {
+			pr_err("%s: assign failed for %pa+%u: %d\n", __func__,
+			       &(phys_addr_t){sg_phys(sg)}, sg->length, ret);
+			break;
+		}
+	}
+
+	kfree(newvm);
+	return ret;
+}
+
+static int qcom_dma_heap_hyp_assign_phys(phys_addr_t addr, u64 size,
+		u32 *source_vm_list, int source_nelems,
+		int *dest_vmids, int *dest_perms, int dest_nelems)
+{
+	struct sg_table table;
+	int ret;
+
+	if (!size)
+		return -EINVAL;
+	ret = sg_alloc_table(&table, 1, GFP_KERNEL);
+	if (ret)
+		return ret;
+	sg_set_page(table.sgl, phys_to_page(addr), size, offset_in_page(addr));
+	ret = qcom_dma_heap_hyp_assign_table(&table, source_vm_list,
+			source_nelems, dest_vmids, dest_perms, dest_nelems);
+	sg_free_table(&table);
+	return ret;
+}
+
+u32 qcom_dma_heap_get_vmid_perms(u32 vmid)
+{
+	if (vmid == VMID_CP_SEC_DISPLAY)
+		return PERM_READ;
+	if (vmid == VMID_CP_CDSP)
+		return PERM_READ | PERM_WRITE | PERM_EXEC;
+	return PERM_READ | PERM_WRITE;
+}
 
 int get_secure_vmid(unsigned long flags)
 {
@@ -103,8 +181,8 @@ static int hyp_unassign_sg(struct sg_table *sgt, int *source_vm_list,
 		goto out;
 	}
 
-	ret = hyp_assign_table(sgt, source_vm_list, source_nelems, &dest_vmid,
-			       &dest_perms, 1);
+	ret = qcom_dma_heap_hyp_assign_table(sgt, source_vm_list,
+			source_nelems, &dest_vmid, &dest_perms, 1);
 	if (ret)
 		goto out;
 
@@ -137,10 +215,10 @@ static int hyp_assign_sg(struct sg_table *sgt, int *dest_vm_list,
 	}
 
 	for (i = 0; i < dest_nelems; i++)
-		dest_perms[i] = msm_secure_get_vmid_perms(dest_vm_list[i]);
+		dest_perms[i] = qcom_dma_heap_get_vmid_perms(dest_vm_list[i]);
 
-	ret = hyp_assign_table(sgt, &source_vmid, 1,
-			       dest_vm_list, dest_perms, dest_nelems);
+	ret = qcom_dma_heap_hyp_assign_table(sgt, &source_vmid, 1,
+			dest_vm_list, dest_perms, dest_nelems);
 
 	if (ret) {
 		pr_err("%s: Assign call failed\n",
@@ -242,7 +320,7 @@ int get_vmperm_from_ion_flags(unsigned long flags, int **_vmids,
 	}
 
 	for (i = 0; i < nr; i++)
-		modes[i] = msm_secure_get_vmid_perms(vmids[i]);
+		modes[i] = qcom_dma_heap_get_vmid_perms(vmids[i]);
 
 	*_vmids = vmids;
 	*_perms = modes;
@@ -261,7 +339,8 @@ int hyp_assign_from_flags(u64 base, u64 size, unsigned long flags)
 	if (ret)
 		return ret;
 
-	ret = hyp_assign_phys(base, size, &src_vm, 1, vmids, modes, nr);
+	ret = qcom_dma_heap_hyp_assign_phys(base, size, &src_vm, 1,
+			vmids, modes, nr);
 	if (ret)
 		pr_err("%s: Assign call failed, flags 0x%lx\n", __func__,
 		       flags);
