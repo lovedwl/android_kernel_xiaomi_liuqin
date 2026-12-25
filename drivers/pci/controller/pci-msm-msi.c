@@ -402,7 +402,8 @@ out:
 	if (ret && client && !client->nr_irqs) {
 		if (msi->type == MSM_MSI_TYPE_QCOM)
 			dma_unmap_resource(client->dev, client->msi_addr,
-					   PAGE_SIZE, DMA_FROM_DEVICE, 0);
+					   msi->msi_addr_size,
+					   DMA_FROM_DEVICE, 0);
 		list_del(&client->node);
 		devm_kfree(msi->dev, client);
 	}

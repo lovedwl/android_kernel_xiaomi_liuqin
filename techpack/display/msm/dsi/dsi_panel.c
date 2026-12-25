@@ -3696,9 +3696,21 @@ static void dsi_panel_setup_vm_ops(struct dsi_panel *panel, bool trusted_vm_env)
 	}
 }
 
-/* The panel is kfree()d by dsi_panel_put(), not by device refcounting. */
 static void dsi_panel_mipi_dev_release(struct device *dev)
 {
+	struct dsi_panel *panel = container_of(dev, struct dsi_panel,
+					       mipi_device.dev);
+
+	/* free resources allocated for ESD check */
+	dsi_panel_esd_config_deinit(&panel->esd_config);
+
+	kfree(panel->avr_caps.avr_step_fps_list);
+	/*
+	 * Drop the initial drm_panel kref only after all device references
+	 * (including drm_panel followers like nt36523 that hold get_device())
+	 * have been released, avoiding UAF on the embedded mipi_device.dev.
+	 */
+	drm_panel_put(&panel->drm_panel);
 }
 
 struct dsi_panel *dsi_panel_get(struct device *parent,
@@ -3874,14 +3886,12 @@ void dsi_panel_put(struct dsi_panel *panel)
 {
 	drm_panel_remove(&panel->drm_panel);
 
-	/* Drop the reference taken by device_initialize(). */
+	/*
+	 * Drop the reference taken by device_initialize().  Actual cleanup and
+	 * drm_panel_put() happen in dsi_panel_mipi_dev_release() once every
+	 * follower (get_device()) has also released panel->mipi_device.dev.
+	 */
 	put_device(&panel->mipi_device.dev);
-
-	/* free resources allocated for ESD check */
-	dsi_panel_esd_config_deinit(&panel->esd_config);
-
-	kfree(panel->avr_caps.avr_step_fps_list);
-	drm_panel_put(&panel->drm_panel);
 }
 
 int dsi_panel_drv_init(struct dsi_panel *panel,

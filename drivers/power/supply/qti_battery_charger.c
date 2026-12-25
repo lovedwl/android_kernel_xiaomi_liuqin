@@ -2757,8 +2757,12 @@ static ssize_t verify_digest_store(const struct class *c,
 		rc = write_verify_digest_prop_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
 				XM_PROP_VERIFY_DIGEST, random_2s);
 	} else {
+		size_t copy_len = count;
+
+		if (copy_len > 0 && buf[copy_len - 1] == '\n')
+			copy_len--;
 		memset(kbuf_1s, 0, sizeof(kbuf_1s));
-		memcpy(kbuf_1s, buf, min(count, sizeof(kbuf_1s) - 1));
+		memcpy(kbuf_1s, buf, min(copy_len, sizeof(kbuf_1s) - 1));
 		StringToHex(kbuf_1s, random_1s, &i);
 		rc = write_verify_digest_prop_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
 				XM_PROP_VERIFY_DIGEST, random_1s);

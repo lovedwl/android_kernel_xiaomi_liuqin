@@ -2286,9 +2286,11 @@ static int kgsl_iommu_setup_context(struct kgsl_mmu *mmu,
 
 	/* Create a new context */
 	context->domain = iommu_paging_domain_alloc(&pdev->dev);
-	if (!context->domain) {
+	if (IS_ERR(context->domain)) {
+		ret = PTR_ERR(context->domain);
+		context->domain = NULL;
 		/*FIXME: Put back the pdev here? */
-		return -ENODEV;
+		return ret;
 	}
 
 	_enable_gpuhtw_llc(mmu, context->domain);
@@ -2426,9 +2428,11 @@ static int iommu_probe_secure_context(struct kgsl_device *device,
 	ratelimit_default_init(&context->ratelimit);
 
 	context->domain = iommu_paging_domain_alloc(&pdev->dev);
-	if (!context->domain) {
+	if (IS_ERR(context->domain)) {
+		ret = PTR_ERR(context->domain);
+		context->domain = NULL;
 		/* FIXME: put away the device */
-		return -ENODEV;
+		return ret;
 	}
 
 	ret = iommu_domain_set_attr(context->domain, DOMAIN_ATTR_SECURE_VMID,

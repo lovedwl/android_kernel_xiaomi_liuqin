@@ -2865,6 +2865,9 @@ int qcom_scm_dcvs_init_v2(phys_addr_t addr, size_t size, int *version)
 	struct qcom_scm_res res = { 0 };
 	int ret;
 
+	if (!__scm)
+		return -EPROBE_DEFER;
+
 	ret = qcom_scm_call(__scm->dev, &desc, &res);
 	if (ret >= 0)
 		*version = res.result[0];
@@ -2882,6 +2885,9 @@ int qcom_scm_dcvs_init_ca_v2(phys_addr_t addr, size_t size)
 		.args[1] = size,
 		.arginfo = QCOM_SCM_ARGS(2, QCOM_SCM_RW, QCOM_SCM_VAL),
 	};
+
+	if (!__scm)
+		return -EPROBE_DEFER;
 
 	return qcom_scm_call(__scm->dev, &desc, NULL);
 }
@@ -2901,6 +2907,9 @@ int qcom_scm_dcvs_update(int level, s64 total_time, s64 busy_time)
 	struct qcom_scm_res res = { 0 };
 	int ret;
 
+	if (!__scm)
+		return -EPROBE_DEFER;
+
 	ret = qcom_scm_call_atomic(__scm->dev, &desc, &res);
 	return ret ? : res.result[0];
 }
@@ -2919,6 +2928,9 @@ int qcom_scm_dcvs_update_v2(int level, s64 total_time, s64 busy_time)
 	};
 	struct qcom_scm_res res = { 0 };
 	int ret;
+
+	if (!__scm)
+		return -EPROBE_DEFER;
 
 	ret = qcom_scm_call(__scm->dev, &desc, &res);
 	return ret ? : res.result[0];
@@ -2941,6 +2953,9 @@ int qcom_scm_dcvs_update_ca_v2(int level, s64 total_time, s64 busy_time,
 	struct qcom_scm_res res = { 0 };
 	int ret;
 
+	if (!__scm)
+		return -EPROBE_DEFER;
+
 	ret = qcom_scm_call(__scm->dev, &desc, &res);
 	return ret ? : res.result[0];
 }
@@ -2954,6 +2969,9 @@ EXPORT_SYMBOL(qcom_scm_dcvs_update_ca_v2);
 bool qcom_scm_kgsl_set_smmu_aperture_available(void)
 {
 	int ret;
+
+	if (!__scm)
+		return false;
 
 	ret = __qcom_scm_is_call_available(__scm->dev, QCOM_SCM_SVC_MP,
 					   QCOM_SCM_MP_CP_SMMU_APERTURE_ID);
@@ -2977,6 +2995,9 @@ int qcom_scm_kgsl_set_smmu_aperture(unsigned int num_context_bank)
 		.arginfo = QCOM_SCM_ARGS(4),
 	};
 
+	if (!__scm)
+		return -EPROBE_DEFER;
+
 	return qcom_scm_call(__scm->dev, &desc, NULL);
 }
 EXPORT_SYMBOL(qcom_scm_kgsl_set_smmu_aperture);
@@ -2996,6 +3017,9 @@ int qcom_scm_kgsl_set_smmu_lpac_aperture(unsigned int num_context_bank)
 		.arginfo = QCOM_SCM_ARGS(4),
 	};
 
+	if (!__scm)
+		return -EPROBE_DEFER;
+
 	return qcom_scm_call(__scm->dev, &desc, NULL);
 }
 EXPORT_SYMBOL(qcom_scm_kgsl_set_smmu_lpac_aperture);
@@ -3010,6 +3034,9 @@ int qcom_scm_smmu_notify_secure_lut(u64 dev_id, bool secure)
 		.args[1] = secure,
 		.arginfo = QCOM_SCM_ARGS(2),
 	};
+
+	if (!__scm)
+		return -EPROBE_DEFER;
 
 	return qcom_scm_call(__scm->dev, &desc, NULL);
 }

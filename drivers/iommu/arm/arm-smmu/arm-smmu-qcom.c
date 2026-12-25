@@ -466,9 +466,9 @@ static void *qcom_secure_alloc_pages(void *cookie, size_t size, gfp_t gfp)
 	 * dma_buf_map_attachment() callers (msm_vidc), so check the real
 	 * context rather than gfpflags_allow_blocking().
 	 */
-	if (in_atomic()) {
+	if (in_atomic() || irqs_disabled()) {
 		dev_err(domain->smmu->dev,
-			"qcom_scm_assign_mem not allowed in atomic allocation\n");
+			"qcom_scm_assign_mem not allowed in atomic/irqs-off context\n");
 		return NULL;
 	}
 
@@ -504,6 +504,9 @@ static void qcom_secure_free_pages(void *cookie, void *pages, size_t size)
 	u64 src = BIT(domain->secure_vmid) | BIT(VMID_HLOS);
 	int order = get_order(size);
 	int ret;
+
+	if (WARN_ON_ONCE(in_atomic() || irqs_disabled()))
+		return;
 
 	ret = qcom_scm_assign_mem(page_to_phys(p), PAGE_SIZE << order,
 				  &src, &perms, 1);

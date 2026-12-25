@@ -2746,9 +2746,12 @@ static int a6xx_gmu_iommu_init(struct a6xx_gmu_device *gmu)
 	int no_stall = 1;
 
 	gmu->domain = iommu_paging_domain_alloc(&gmu->pdev->dev);
-	if (gmu->domain == NULL) {
-		dev_err(&gmu->pdev->dev, "Unable to allocate GMU IOMMU domain\n");
-		return -ENODEV;
+	if (IS_ERR(gmu->domain)) {
+		ret = PTR_ERR(gmu->domain);
+		gmu->domain = NULL;
+		dev_err(&gmu->pdev->dev,
+			"Unable to allocate GMU IOMMU domain: %d\n", ret);
+		return ret;
 	}
 
 	/*

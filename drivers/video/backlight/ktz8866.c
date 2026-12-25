@@ -106,14 +106,21 @@ static const struct backlight_ops ktz8866_backlight_ops = {
  */
 static struct class *mi_display_class;
 static struct backlight_device *mi_display_bl;
+static DEFINE_MUTEX(mi_display_lock);
 
 static ssize_t brightness_clone_show(struct device *dev,
 				     struct device_attribute *attr, char *buf)
 {
-	if (!mi_display_bl)
-		return -ENODEV;
+	ssize_t ret;
 
-	return sysfs_emit(buf, "%d\n", mi_display_bl->props.brightness);
+	mutex_lock(&mi_display_lock);
+	if (!mi_display_bl)
+		ret = -ENODEV;
+	else
+		ret = sysfs_emit(buf, "%d\n", mi_display_bl->props.brightness);
+	mutex_unlock(&mi_display_lock);
+
+	return ret;
 }
 
 static ssize_t brightness_clone_store(struct device *dev,
@@ -125,24 +132,38 @@ static ssize_t brightness_clone_store(struct device *dev,
 	ret = kstrtoint(buf, 10, &val);
 	if (ret)
 		return ret;
-	if (!mi_display_bl)
-		return -ENODEV;
+
+	mutex_lock(&mi_display_lock);
+	if (!mi_display_bl) {
+		ret = -ENODEV;
+		goto out_unlock;
+	}
 
 	val = clamp(val, 0, (int)mi_display_bl->props.max_brightness);
 	ret = backlight_device_set_brightness(mi_display_bl, val);
 	if (ret)
-		return ret;
+		goto out_unlock;
 
-	return count;
+	ret = count;
+out_unlock:
+	mutex_unlock(&mi_display_lock);
+	return ret;
 }
 
 static ssize_t max_brightness_clone_show(struct device *dev,
 					 struct device_attribute *attr, char *buf)
 {
-	if (!mi_display_bl)
-		return -ENODEV;
+	ssize_t ret;
 
-	return sysfs_emit(buf, "%d\n", mi_display_bl->props.max_brightness);
+	mutex_lock(&mi_display_lock);
+	if (!mi_display_bl)
+		ret = -ENODEV;
+	else
+		ret = sysfs_emit(buf, "%d\n",
+				 mi_display_bl->props.max_brightness);
+	mutex_unlock(&mi_display_lock);
+
+	return ret;
 }
 
 /*
@@ -175,8 +196,6 @@ static int mi_display_register(struct backlight_device *bl)
 {
 	struct device *dev;
 
-	mi_display_bl = bl;
-
 	mi_display_class = class_create("mi_display");
 	if (IS_ERR(mi_display_class)) {
 		int ret = PTR_ERR(mi_display_class);
@@ -197,12 +216,18 @@ static int mi_display_register(struct backlight_device *bl)
 
 	mi_display_dev = dev;
 
+	mutex_lock(&mi_display_lock);
+	mi_display_bl = bl;
+	mutex_unlock(&mi_display_lock);
+
 	return 0;
 }
 
 static void mi_display_unregister(void)
 {
+	mutex_lock(&mi_display_lock);
 	mi_display_bl = NULL;
+	mutex_unlock(&mi_display_lock);
 
 	if (mi_display_dev) {
 		device_destroy(mi_display_class, 0);

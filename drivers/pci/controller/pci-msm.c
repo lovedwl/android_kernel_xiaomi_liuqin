@@ -4005,10 +4005,17 @@ static int msm_pcie_get_resources(struct msm_pcie_dev_t *dev,
 			int irq = platform_get_irq_byname_optional(pdev,
 								   irq_info->name);
 
+			if (irq == -EPROBE_DEFER)
+				return irq;
 			if (irq > 0) {
 				irq_info->num = irq;
 				PCIE_DBG(dev, "IRQ # for %s is %d.\n",
 					 irq_info->name, irq_info->num);
+			} else if (irq < 0 && irq != -ENXIO) {
+				PCIE_ERR(dev,
+					 "PCIe: RC%d: failed to get IRQ # for %s: %d\n",
+					 dev->rc_idx, irq_info->name, irq);
+				return irq;
 			} else {
 				PCIE_DBG(dev,
 					 "PCIe: RC%d: can't find IRQ # for %s.\n",

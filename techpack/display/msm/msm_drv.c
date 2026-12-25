@@ -1592,6 +1592,23 @@ end:
 	return ret;
 }
 
+/*
+ * 6.12 removed drm_driver.lastclose and drm_open() no longer takes the
+ * DRM global mutex unless the driver is legacy.  Serialize it with
+ * msm_release() through msm_release_lock so the "last close" check there
+ * cannot race with a new open.
+ */
+static int msm_drm_open(struct inode *inode, struct file *filp)
+{
+	int ret;
+
+	mutex_lock(&msm_release_lock);
+	ret = drm_open(inode, filp);
+	mutex_unlock(&msm_release_lock);
+
+	return ret;
+}
+
 /**
  * msm_ioctl_rmfb2 - remove an FB from the configuration
  * @dev: drm device for the ioctl
@@ -1773,7 +1790,7 @@ static const struct drm_ioctl_desc msm_ioctls[] = {
 
 static const struct file_operations fops = {
 	.owner              = THIS_MODULE,
-	.open               = drm_open,
+	.open               = msm_drm_open,
 	.release            = msm_release,
 	.unlocked_ioctl     = drm_ioctl,
 	.compat_ioctl       = drm_compat_ioctl,
