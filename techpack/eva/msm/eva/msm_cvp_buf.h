@@ -72,6 +72,7 @@ struct msm_cvp_smem {
 	u32 size;
 	u32 bitmap_index;
 	u32 flags;
+	u32 hyp_assigned_vmid;
 	struct cvp_dma_mapping_info mapping_info;
 };
 

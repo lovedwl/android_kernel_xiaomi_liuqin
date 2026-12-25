@@ -566,11 +566,14 @@ struct dentry *msm_cvp_debugfs_init_inst(struct msm_cvp_inst *inst,
 	char debugfs_name[MAX_DEBUGFS_NAME];
 	struct cvp_core_inst_pair *idata = NULL;
 
+	static atomic_t inst_dbg_id = ATOMIC_INIT(0);
+
 	if (!inst) {
 		dprintk(CVP_ERR, "Invalid params, inst: %pK\n", inst);
 		goto exit;
 	}
-	snprintf(debugfs_name, MAX_DEBUGFS_NAME, "inst_%pK", inst);
+	snprintf(debugfs_name, MAX_DEBUGFS_NAME, "inst_%u",
+		 atomic_inc_return(&inst_dbg_id));
 
 	idata = kzalloc(sizeof(*idata), GFP_KERNEL);
 	if (!idata) {

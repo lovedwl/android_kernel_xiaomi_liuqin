@@ -193,30 +193,30 @@ static bool __is_buf_valid(struct msm_cvp_inst *inst,
 static struct file *msm_cvp_fget(unsigned int fd, struct task_struct *task,
 			fmode_t mask, unsigned int refs)
 {
-	struct files_struct *files = task->files;
-	struct file *file;
+	struct files_struct *files;
+	struct fdtable *fdt;
+	struct file *file = NULL;
 
-	if (!files)
+	task_lock(task);
+	files = task->files;
+	if (!files) {
+		task_unlock(task);
 		return NULL;
+	}
 
 	rcu_read_lock();
-loop:
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 13, 0))
-	file = fcheck_files(files, fd);
-#else
-	file = files_lookup_fd_rcu(files, fd);
-#endif
-	if (file) {
-		/* File object ref couldn't be taken.
-		 * dup2() atomicity guarantee is the reason
-		 * we loop to catch the new file (or NULL pointer)
-		 */
-		if (file->f_mode & mask)
+	fdt = rcu_dereference(files->fdt);
+	if (fdt && fd < fdt->max_fds) {
+		unsigned int idx = array_index_nospec(fd, fdt->max_fds);
+
+		file = get_file_rcu(&fdt->fd[idx]);
+		if (file && (file->f_mode & mask)) {
+			fput(file);
 			file = NULL;
-		else if (!get_file_rcu_many(file, refs))
-			goto loop;
+		}
 	}
 	rcu_read_unlock();
+	task_unlock(task);
 
 	return file;
 }

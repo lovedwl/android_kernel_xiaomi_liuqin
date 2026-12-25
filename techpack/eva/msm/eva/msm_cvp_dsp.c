@@ -715,7 +715,7 @@ void cvp_dsp_init_hfi_queue_hdr(struct iris_hfi_device *device)
 			device->dsp_iface_q_table.align_virtual_addr;
 	q_tbl_hdr->qtbl_version = 0;
 	q_tbl_hdr->device_addr = (void *)device;
-	strlcpy(q_tbl_hdr->name, "msm_cvp", sizeof(q_tbl_hdr->name));
+	strscpy(q_tbl_hdr->name, "msm_cvp", sizeof(q_tbl_hdr->name));
 	q_tbl_hdr->qtbl_size = CVP_IFACEQ_TABLE_SIZE;
 	q_tbl_hdr->qtbl_qhdr0_offset =
 				sizeof(struct cvp_hfi_queue_table_header);
@@ -1944,9 +1944,10 @@ wait_dsp:
 	goto wait_dsp;
 exit:
 	dprintk(CVP_DBG, "dsp thread exit\n");
-	do_exit(rc);
 	return rc;
 }
+
+static bool gfa_cv_initialized;
 
 int cvp_dsp_device_init(void)
 {
@@ -1995,6 +1996,7 @@ int cvp_dsp_device_init(void)
 		me->state = DSP_INVALID;
 		goto register_bail;
 	}
+	gfa_cv_initialized = true;
 	return 0;
 
 register_bail:
@@ -2005,6 +2007,10 @@ void cvp_dsp_device_exit(void)
 {
 	struct cvp_dsp_apps *me = &gfa_cv;
 	int i;
+
+	if (!gfa_cv_initialized)
+		return;
+	gfa_cv_initialized = false;
 
 	mutex_lock(&me->tx_lock);
 	me->state = DSP_INVALID;

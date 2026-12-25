@@ -4,6 +4,8 @@
  */
 
 #include <linux/dma-buf.h>
+#include <linux/firmware/qcom/qcom_scm.h>
+#include <linux/iosys-map.h>
 #include <linux/dma-heap.h>
 #include <linux/dma-direction.h>
 #include <linux/iommu.h>
@@ -22,10 +24,7 @@
 
 static void * __cvp_dma_buf_vmap(struct dma_buf *dbuf)
 {
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 13, 0))
-	return dma_buf_vmap(dbuf);
-#else
-	struct dma_buf_map map;
+	struct iosys_map map;
 	void *dma_map;
 	int err;
 
@@ -35,22 +34,14 @@ static void * __cvp_dma_buf_vmap(struct dma_buf *dbuf)
 		dprintk(CVP_ERR, "map to kvaddr failed\n");
 
 	return dma_map;
-#endif
 }
 
 static void __cvp_dma_buf_vunmap(struct dma_buf *dbuf, void *vaddr)
 {
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 13, 0))
-	dma_buf_vunmap(dbuf, vaddr);
-#else
-	struct dma_buf_map map = { \
-			.vaddr = vaddr, \
-			.is_iomem = false, \
-	};
+	struct iosys_map map = IOSYS_MAP_INIT_VADDR(vaddr);
 
 	if (vaddr)
 		dma_buf_vunmap(dbuf, &map);
-#endif
 }
 
 static int msm_dma_get_device_address(struct dma_buf *dbuf, u32 align,
@@ -201,8 +192,8 @@ int msm_cvp_map_smem(struct msm_cvp_inst *inst,
 			struct msm_cvp_smem *smem,
 			const char *str)
 {
-	int *vmid_list;
-	int *perms_list;
+	int *vmid_list = NULL;
+	int *perms_list = NULL;
 	int nelems = 0;
 	int rc = 0;
 
@@ -220,7 +211,12 @@ int msm_cvp_map_smem(struct msm_cvp_inst *inst,
 	dma_buf = smem->dma_buf;
 	rc = mem_buf_dma_buf_copy_vmperm(dma_buf,
 			&vmid_list, &perms_list, &nelems);
-	if (rc) {
+	if (rc == -EOPNOTSUPP) {
+		vmid_list = NULL;
+		perms_list = NULL;
+		nelems = 0;
+		rc = 0;
+	} else if (rc) {
 		dprintk(CVP_ERR, "%s fail to get vmid and perms %d\n",
 			__func__, rc);
 		return rc;
@@ -286,6 +282,45 @@ exit:
 	return rc;
 }
 
+static int cvp_scm_assign_sgt(struct sg_table *sgt, u32 src_vmid,
+			      u32 dst_vmid, u32 dst_perm)
+{
+	struct qcom_scm_vmperm dst = { .vmid = dst_vmid, .perm = dst_perm };
+	struct qcom_scm_vmperm rollback = {
+		.vmid = src_vmid,
+		.perm = QCOM_SCM_PERM_RWX,
+	};
+	struct scatterlist *sg;
+	int i, assigned = 0, rc = 0;
+
+	if (!sgt || !sgt->sgl || !sgt->nents)
+		return -EINVAL;
+
+	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
+		u64 src = BIT_ULL(src_vmid);
+
+		if (!sg->length)
+			continue;
+		rc = qcom_scm_assign_mem(sg_phys(sg), sg->length, &src, &dst, 1);
+		if (rc)
+			goto err_rollback;
+		assigned++;
+	}
+	return 0;
+
+err_rollback:
+	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
+		u64 rb_src = BIT_ULL(dst_vmid);
+
+		if (!sg->length)
+			continue;
+		if (!assigned--)
+			break;
+		qcom_scm_assign_mem(sg_phys(sg), sg->length, &rb_src, &rollback, 1);
+	}
+	return rc;
+}
+
 static int alloc_dma_mem(size_t size, u32 align, int map_kernel,
 	struct msm_cvp_platform_resources *res, struct msm_cvp_smem *mem)
 {
@@ -324,20 +359,29 @@ static int alloc_dma_mem(size_t size, u32 align, int map_kernel,
 		goto fail_shared_mem_alloc;
 	}
 
+	u32 lend_vmid = 0;
+	bool need_hyp_assign = false;
+
 	perms[0] = PERM_READ | PERM_WRITE;
 	arg.nr_acl_entries = 1;
 	arg.vmids = vmids;
 	arg.perms = perms;
+	mem->hyp_assigned_vmid = 0;
 
 	if (mem->flags & SMEM_NON_PIXEL) {
-		vmids[0] = VMID_CP_NON_PIXEL;
+		lend_vmid = VMID_CP_NON_PIXEL;
+		vmids[0] = lend_vmid;
 		rc = mem_buf_lend(dbuf, &arg);
 	} else if (mem->flags & SMEM_PIXEL) {
-		vmids[0] = VMID_CP_PIXEL;
+		lend_vmid = VMID_CP_PIXEL;
+		vmids[0] = lend_vmid;
 		rc = mem_buf_lend(dbuf, &arg);
 	}
 
-	if (rc) {
+	if (rc == -EOPNOTSUPP && lend_vmid) {
+		need_hyp_assign = true;
+		rc = 0;
+	} else if (rc) {
 		dprintk(CVP_ERR, "Failed to lend dmabuf %d, vmid %d\n",
 			rc, vmids[0]);
 		goto fail_device_address;
@@ -361,7 +405,21 @@ static int alloc_dma_mem(size_t size, u32 align, int map_kernel,
 	if ((dma_addr_t)mem->device_addr != iova) {
 		dprintk(CVP_ERR, "iova(%pa) truncated to %#x",
 			&iova, mem->device_addr);
-		goto fail_device_address;
+		rc = -EINVAL;
+		goto fail_unmap_device;
+	}
+
+	if (need_hyp_assign) {
+		rc = cvp_scm_assign_sgt(mem->mapping_info.table,
+					VMID_HLOS, lend_vmid,
+					QCOM_SCM_PERM_RW);
+		if (rc) {
+			dprintk(CVP_ERR,
+				"Failed to hyp_assign dmabuf %d, vmid %d\n",
+				rc, lend_vmid);
+			goto fail_unmap_device;
+		}
+		mem->hyp_assigned_vmid = lend_vmid;
 	}
 
 	if (map_kernel) {
@@ -384,6 +442,15 @@ static int alloc_dma_mem(size_t size, u32 align, int map_kernel,
 fail_map:
 	if (map_kernel)
 		dma_buf_end_cpu_access(dbuf, DMA_BIDIRECTIONAL);
+	if (mem->hyp_assigned_vmid && mem->mapping_info.table) {
+		cvp_scm_assign_sgt(mem->mapping_info.table,
+				   mem->hyp_assigned_vmid, VMID_HLOS,
+				   QCOM_SCM_PERM_RWX);
+		mem->hyp_assigned_vmid = 0;
+	}
+fail_unmap_device:
+	msm_dma_put_device_address(mem->flags, &mem->mapping_info);
+	mem->device_addr = 0x0;
 fail_device_address:
 	dma_heap_buffer_free(dbuf);
 fail_shared_mem_alloc:
@@ -395,6 +462,17 @@ static int free_dma_mem(struct msm_cvp_smem *mem)
 	dprintk(CVP_MEM,
 		"%s: dma_buf = %pK, device_addr = %x, size = %d, kvaddr = %pK\n",
 		__func__, mem->dma_buf, mem->device_addr, mem->size, mem->kvaddr);
+
+	if (mem->hyp_assigned_vmid && mem->mapping_info.table) {
+		int hrc = cvp_scm_assign_sgt(mem->mapping_info.table,
+					     mem->hyp_assigned_vmid, VMID_HLOS,
+					     QCOM_SCM_PERM_RWX);
+		if (hrc)
+			dprintk(CVP_ERR,
+				"Failed to reclaim dmabuf from vmid %d: %d\n",
+				mem->hyp_assigned_vmid, hrc);
+		mem->hyp_assigned_vmid = 0;
+	}
 
 	if (mem->device_addr) {
 		msm_dma_put_device_address(mem->flags, &mem->mapping_info);

@@ -369,7 +369,8 @@ static int qcom_smmu_init_context(struct arm_smmu_domain *smmu_domain,
 	 * already working with the default mainline page tables.
 	 */
 	if (dev->of_node &&
-	    of_device_is_compatible(dev->of_node, "qcom,msm-vidc,context-bank") &&
+	    (of_device_is_compatible(dev->of_node, "qcom,msm-vidc,context-bank") ||
+	     of_device_is_compatible(dev->of_node, "qcom,msm-cvp,context-bank")) &&
 	    !of_property_read_u32(dev->of_node, "qcom,iommu-vmid", &val)) {
 		smmu_domain->secure_vmid = val;
 		pgtbl_cfg->alloc = qcom_secure_alloc_pages;
