@@ -10,6 +10,7 @@
 #include <linux/firmware/qcom/qcom_scm.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
+#include <soc/qcom/secure_buffer.h>
 
 #include "arm-smmu.h"
 #include "arm-smmu-qcom.h"
@@ -283,10 +284,94 @@ static const struct of_device_id qcom_smmu_client_of_match[] __maybe_unused = {
 	{ }
 };
 
+static void *qcom_secure_alloc_pages(void *cookie, size_t size, gfp_t gfp)
+{
+	struct arm_smmu_domain *domain = cookie;
+	struct qcom_scm_vmperm perms[2];
+	struct page *p;
+	u64 src = BIT(VMID_HLOS);
+	int order = get_order(size);
+	int ret;
+
+	/*
+	 * qcom_scm_assign_mem() may sleep.  Note that dma-iommu always
+	 * passes GFP_ATOMIC to iommu_map_sg(), even from sleepable
+	 * dma_buf_map_attachment() callers (msm_vidc), so check the real
+	 * context rather than gfpflags_allow_blocking().
+	 */
+	if (in_atomic()) {
+		dev_err(domain->smmu->dev,
+			"qcom_scm_assign_mem not allowed in atomic allocation\n");
+		return NULL;
+	}
+
+	p = alloc_pages(gfp | __GFP_ZERO, order);
+	if (!p)
+		return NULL;
+
+	perms[0].vmid = VMID_HLOS;
+	perms[0].perm = PERM_READ | PERM_WRITE;
+	perms[1].vmid = domain->secure_vmid;
+	perms[1].perm = PERM_READ;
+	ret = qcom_scm_assign_mem(page_to_phys(p), PAGE_SIZE << order,
+				  &src, perms, 2);
+	if (ret < 0) {
+		dev_err(domain->smmu->dev,
+			"assign memory failed for vmid=%x ret=%d\n",
+			domain->secure_vmid, ret);
+		__free_pages(p, order);
+		return NULL;
+	}
+
+	return page_address(p);
+}
+
+static void qcom_secure_free_pages(void *cookie, void *pages, size_t size)
+{
+	struct arm_smmu_domain *domain = cookie;
+	struct qcom_scm_vmperm perms = {
+		.vmid = VMID_HLOS,
+		.perm = PERM_READ | PERM_WRITE | PERM_EXEC,
+	};
+	struct page *p = virt_to_page(pages);
+	u64 src = BIT(domain->secure_vmid) | BIT(VMID_HLOS);
+	int order = get_order(size);
+	int ret;
+
+	ret = qcom_scm_assign_mem(page_to_phys(p), PAGE_SIZE << order,
+				  &src, &perms, 1);
+	if (ret < 0) {
+		dev_err(domain->smmu->dev,
+			"assign memory failed to HLOS for vmid=%x ret=%d\n",
+			domain->secure_vmid, ret);
+		return;
+	}
+
+	__free_pages(p, order);
+}
+
 static int qcom_smmu_init_context(struct arm_smmu_domain *smmu_domain,
 		struct io_pgtable_cfg *pgtbl_cfg, struct device *dev)
 {
+	u32 val;
+
 	smmu_domain->cfg.flush_walk_prefer_tlbiasid = true;
+
+	/*
+	 * Port of the Qualcomm RFC ("arm-smmu: Add iommu support to share
+	 * pgtable", 2023-11-01): a qcom,iommu-vmid context bank's page tables
+	 * must be readable by that secure VMID, otherwise the secure-side
+	 * SMMU walker cannot reach them.  Limit this to the msm_vidc context
+	 * banks for now: the other stock nodes carrying this property were
+	 * already working with the default mainline page tables.
+	 */
+	if (dev->of_node &&
+	    of_device_is_compatible(dev->of_node, "qcom,msm-vidc,context-bank") &&
+	    !of_property_read_u32(dev->of_node, "qcom,iommu-vmid", &val)) {
+		smmu_domain->secure_vmid = val;
+		pgtbl_cfg->alloc = qcom_secure_alloc_pages;
+		pgtbl_cfg->free = qcom_secure_free_pages;
+	}
 
 	return 0;
 }
