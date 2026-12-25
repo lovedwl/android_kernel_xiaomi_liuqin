@@ -530,8 +530,26 @@ int synx_util_save_data(u32 key, u32 tbl, void *data);
  * @param tbl : Hash table to look in
  *
  * @return Hash entry if the key is present in the table. NULL otherwise.
- * The hash entry should be deleted and freed by the client explicitly.
+ * The returned entry carries one reference; drop it with kref_put() and
+ * synx_util_destroy_data() when done.
  */
 struct hash_key_data *synx_util_retrieve_data(u32 key, u32 tbl);
+
+/**
+ * @brief: Function to remove an entry from the hash table
+ *
+ * @param key : Unique key to look up
+ * @param tbl : Hash table to look in
+ *
+ * @return The unlinked hash entry if found, NULL otherwise. The returned
+ * entry still carries the reference that the table held; the caller must
+ * drop it with kref_put(..., synx_util_destroy_data).
+ */
+struct hash_key_data *synx_util_release_data(u32 key, u32 tbl);
+
+/**
+ * @brief: kref release callback for a hash table entry
+ */
+void synx_util_destroy_data(struct kref *kref);
 
 #endif /* __SYNX_UTIL_H__ */

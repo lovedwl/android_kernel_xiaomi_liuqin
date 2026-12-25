@@ -159,12 +159,11 @@ void synx_util_object_destroy(struct synx_coredata *synx_obj)
 		}
 
 		/* clear the hash table entry */
-		entry = synx_util_retrieve_data(sync_id, type);
-		if (entry && type == SYNX_TYPE_CSL) {
-			spin_lock_bh(&camera_tbl_lock);
-			hash_del(&entry->node);
-			spin_unlock_bh(&camera_tbl_lock);
-			kfree(entry);
+		if (type == SYNX_TYPE_CSL) {
+			entry = synx_util_release_data(sync_id, type);
+			if (entry)
+				kref_put(&entry->refcount,
+					 synx_util_destroy_data);
 		}
 
 		rc = bind_ops->deregister_callback(
@@ -640,6 +639,9 @@ int synx_util_update_handle(struct synx_client *client,
 					kref_get(&synx_data->internal_refcount);
 					*synx_handle = synx_data;
 				}
+				if (entry)
+					kref_put(&entry->refcount,
+						 synx_util_destroy_data);
 			} else {
 				/* wait till other thread ref/s are released */
 				loop = true;
@@ -1276,9 +1278,11 @@ int synx_util_save_data(u32 key, u32 tbl, void *data)
 
 	entry->key = key;
 	entry->data = data;
+	kref_init(&entry->refcount);
 
 	switch (tbl) {
 	case SYNX_CAMERA_ID_TBL:
+		synx_util_get_object((struct synx_coredata *) data);
 		spin_lock_bh(&camera_tbl_lock);
 		hash_add(synx_camera_id_tbl, &entry->node, key);
 		spin_unlock_bh(&camera_tbl_lock);
@@ -1301,7 +1305,45 @@ int synx_util_save_data(u32 key, u32 tbl, void *data)
 struct hash_key_data *synx_util_retrieve_data(u32 key,
 	u32 tbl)
 {
-	void *entry = NULL;
+	struct hash_key_data *entry = NULL;
+	struct hash_key_data *curr = NULL;
+
+	switch (tbl) {
+	case SYNX_CAMERA_ID_TBL:
+		spin_lock_bh(&camera_tbl_lock);
+		hash_for_each_possible(synx_camera_id_tbl,
+			curr, node, key) {
+			if (curr->key == key) {
+				entry = curr;
+				kref_get(&entry->refcount);
+				break;
+			}
+		}
+		spin_unlock_bh(&camera_tbl_lock);
+		break;
+	case SYNX_GLOBAL_KEY_TBL:
+		spin_lock_bh(&global_tbl_lock);
+		hash_for_each_possible(synx_global_key_tbl,
+			curr, node, key) {
+			if (curr->key == key) {
+				entry = curr;
+				kref_get(&entry->refcount);
+				break;
+			}
+		}
+		spin_unlock_bh(&global_tbl_lock);
+		break;
+	default:
+		pr_err("invalid hash table selection %d\n",
+			tbl);
+	}
+
+	return entry;
+}
+
+struct hash_key_data *synx_util_release_data(u32 key, u32 tbl)
+{
+	struct hash_key_data *entry = NULL;
 	struct hash_key_data *curr = NULL;
 
 	switch (tbl) {
@@ -1314,6 +1356,8 @@ struct hash_key_data *synx_util_retrieve_data(u32 key,
 				break;
 			}
 		}
+		if (entry)
+			hash_del(&entry->node);
 		spin_unlock_bh(&camera_tbl_lock);
 		break;
 	case SYNX_GLOBAL_KEY_TBL:
@@ -1325,12 +1369,22 @@ struct hash_key_data *synx_util_retrieve_data(u32 key,
 				break;
 			}
 		}
+		if (entry)
+			hash_del(&entry->node);
 		spin_unlock_bh(&global_tbl_lock);
 		break;
 	default:
-		pr_err("invalid hash table selection %d\n",
-			tbl);
+		pr_err("invalid hash table selection %d\n", tbl);
 	}
 
 	return entry;
+}
+
+void synx_util_destroy_data(struct kref *kref)
+{
+	struct hash_key_data *entry =
+		container_of(kref, struct hash_key_data, refcount);
+
+	synx_util_put_object((struct synx_coredata *)entry->data);
+	kfree(entry);
 }
