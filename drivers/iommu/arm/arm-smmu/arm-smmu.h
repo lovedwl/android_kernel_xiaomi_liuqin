@@ -385,6 +385,13 @@ struct arm_smmu_domain {
 	struct mutex			init_mutex; /* Protects smmu pointer */
 	spinlock_t			cb_lock; /* Serialises ATS1* ops and TLB syncs */
 	struct iommu_domain		domain;
+	/*
+	 * qcom,iommu-vmid value for clients whose stage-1 page tables must
+	 * also be visible to a secure VMID (e.g. IRIS2 secure context banks).
+	 * Only set when qcom_smmu_init_context() installs the custom
+	 * page-table allocator below.
+	 */
+	u32				secure_vmid;
 };
 
 struct arm_smmu_master_cfg {
