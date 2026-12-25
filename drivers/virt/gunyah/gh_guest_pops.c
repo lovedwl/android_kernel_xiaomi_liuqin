@@ -223,3 +223,5 @@ static void __exit gh_guest_pops_exit(void)
 module_exit(gh_guest_pops_exit);
 
 MODULE_LICENSE("GPL v2");
+
+MODULE_DESCRIPTION("Qualcomm Gunyah guest popcount driver");

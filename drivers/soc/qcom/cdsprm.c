@@ -1700,3 +1700,5 @@ module_init(cdsprm_init);
 module_exit(cdsprm_exit);
 
 MODULE_LICENSE("GPL v2");
+
+MODULE_DESCRIPTION("Qualcomm CDSP remoteproc driver");

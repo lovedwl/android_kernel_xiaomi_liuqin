@@ -306,3 +306,5 @@ genl_unregister_family(&DATARMNET61e8f41aae);if(DATARMNET61c2303133)pr_err(
 "\x25\x73\x28\x29\x3a\x20\x72\x6d\x6e\x65\x74\x5f\x77\x6c\x61\x6e\x5f\x75\x6e\x73\x65\x74\x5f\x68\x6f\x6f\x6b\x73\x20\x75\x6e\x73\x65\x74" "\n"
 ,__func__);}MODULE_LICENSE("\x47\x50\x4c\x20\x76\x32");module_init(
 DATARMNET7eb0fa5c8f);module_exit(DATARMNET7a381832d5);
+
+MODULE_DESCRIPTION("Qualcomm RmNet WLAN driver");

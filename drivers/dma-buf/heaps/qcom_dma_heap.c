@@ -102,3 +102,5 @@ module_init(init_heap_driver);
 
 MODULE_LICENSE("GPL v2");
 MODULE_IMPORT_NS("DMA_BUF_HEAP");
+
+MODULE_DESCRIPTION("Qualcomm dma-buf heap driver");

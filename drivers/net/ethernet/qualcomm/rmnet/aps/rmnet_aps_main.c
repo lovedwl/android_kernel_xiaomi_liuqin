@@ -518,3 +518,5 @@ unregister_netdevice_notifier(&DATARMNETc580548769);DATARMNETca7606cfd1();
 DATARMNET112d724eff("\x61\x70\x73\x3a\x20\x65\x78\x69\x74" "\n");}MODULE_LICENSE
 ("\x47\x50\x4c\x20\x76\x32");module_init(DATARMNET0718a3fa4c);module_exit(
 DATARMNETff67054ba9);
+
+MODULE_DESCRIPTION("Qualcomm RmNet APS driver");

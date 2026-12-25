@@ -1283,3 +1283,5 @@ static void __exit mdm_unregister(void)
 }
 module_exit(mdm_unregister);
 MODULE_LICENSE("GPL v2");
+
+MODULE_DESCRIPTION("Qualcomm ESOC MDM driver");

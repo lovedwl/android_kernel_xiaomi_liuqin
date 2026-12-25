@@ -84,3 +84,5 @@ __func__);DATARMNET49c17a32bc();return(0xd2d+202-0xdf7);}static void __exit
 DATARMNETa343229e33(void){DATARMNET41e8cc085c();pr_info(
 "\x25\x73\x28\x29\x3a\x20\x65\x78\x69\x74\x69\x6e\x67" "\n",__func__);}
 module_init(DATARMNET63abbdc3d3);module_exit(DATARMNETa343229e33);
+
+MODULE_DESCRIPTION("Qualcomm RmNet performance driver");

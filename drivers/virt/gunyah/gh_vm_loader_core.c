@@ -389,3 +389,5 @@ module_exit(gh_vm_loader_exit);
 
 MODULE_LICENSE("GPL v2");
 
+
+MODULE_DESCRIPTION("Qualcomm Gunyah VM loader");

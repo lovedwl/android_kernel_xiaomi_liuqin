@@ -241,3 +241,5 @@ DATARMNET50e3d76d94(void){pr_info(
 "\x25\x73\x28\x29\x3a\x20\x65\x78\x69\x74\x69\x6e\x67" "\n",__func__);
 unregister_netdevice_notifier(&DATARMNETd9d8382fca);}module_init(
 DATARMNET5e4be08a32);module_exit(DATARMNET50e3d76d94);
+
+MODULE_DESCRIPTION("Qualcomm RmNet performance tether driver");

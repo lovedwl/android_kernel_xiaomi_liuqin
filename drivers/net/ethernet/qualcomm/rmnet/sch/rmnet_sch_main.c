@@ -156,3 +156,5 @@ DATARMNETf1bb41174a);return register_qdisc(&DATARMNET9afaec21de);}static void
 __exit DATARMNET1dc9099e88(void){unregister_qdisc(&DATARMNET9afaec21de);}
 MODULE_LICENSE("\x47\x50\x4c\x20\x76\x32");module_init(DATARMNETe97da0a844);
 module_exit(DATARMNET1dc9099e88);
+
+MODULE_DESCRIPTION("Qualcomm RmNet scheduler");
