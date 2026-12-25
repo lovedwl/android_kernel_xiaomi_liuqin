@@ -79,7 +79,8 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
 KBUILD_CPPFLAGS += $(CDEFINES)
 
 ccflags-y += $(LINUX_INC)
-ccflags-y += -Wno-error=unused-variable -Wno-error=maybe-uninitialized -Wno-error=format
+ccflags-y += -Wno-error=unused-variable -Wno-error=maybe-uninitialized -Wno-error=format \
+	-Wno-error=missing-prototypes
 
 ifeq ($(call cc-option-yn, -Wmaybe-uninitialized),y)
 EXTRA_CFLAGS += -Wmaybe-uninitialized

@@ -987,7 +987,7 @@ static int fpc1020_request_named_gpio(struct fpc1020_data *fpc1020,
 	}
 	*gpio = rc;
 
-	rc = devm_gpio_request(dev, *gpio, label);
+	rc = devm_gpio_request_one(dev, *gpio, GPIOF_IN, label);
 	if (rc) {
 		dev_err(dev, "failed to request gpio %d\n", *gpio);
 		return FPC_GPIO_REQUEST_FAIL;

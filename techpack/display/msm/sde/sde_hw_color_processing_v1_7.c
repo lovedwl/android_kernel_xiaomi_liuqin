@@ -4,6 +4,7 @@
  */
 
 #include <drm/msm_drm_pp.h>
+#include <drm/drm_print.h>
 #include "sde_hw_color_processing_v1_7.h"
 #include "sde_hw_ctl.h"
 

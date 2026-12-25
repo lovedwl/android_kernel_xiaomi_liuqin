@@ -878,7 +878,7 @@ static int vm_devnode_init(struct virt_machine *vm)
 {
 	int ret;
 
-	vm->minor = ida_simple_get(&vm_minor_id, 0, MAX_VM_DEVICES, GFP_KERNEL);
+	vm->minor = ida_alloc_range(&vm_minor_id, 0, MAX_VM_DEVICES - 1, GFP_KERNEL);
 	if (vm->minor < 0) {
 		pr_err("%s: No more minor numbers left err %d\n",
 				VIRTIO_PRINT_MARKER, vm->minor);
@@ -908,7 +908,7 @@ static int vm_devnode_init(struct virt_machine *vm)
 fail_cdev_add:
 	device_destroy(vb_dev_class, MKDEV(MAJOR(vbe_dev), vm->minor));
 fail_device_create:
-	ida_simple_remove(&vm_minor_id, vm->minor);
+	ida_free(&vm_minor_id, vm->minor);
 	return ret;
 }
 
@@ -1225,7 +1225,7 @@ retry:
 	if (!count) {
 		cdev_del(&vm->cdev);
 		device_destroy(vb_dev_class, MKDEV(MAJOR(vbe_dev), vm->minor));
-		ida_simple_remove(&vm_minor_id, vm->minor);
+		ida_free(&vm_minor_id, vm->minor);
 		kfree(vm);
 	}
 }

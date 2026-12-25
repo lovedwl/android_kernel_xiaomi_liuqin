@@ -717,7 +717,8 @@ static void ssusb_redriver_orientation_gpio_init(
 		return;
 	}
 
-	rc = devm_gpio_request(dev, redriver->orientation_gpio, "redriver");
+	rc = devm_gpio_request_one(dev, redriver->orientation_gpio,
+				   GPIOF_IN, "redriver");
 	if (rc < 0) {
 		dev_err(dev, "Failed to request gpio\n");
 		redriver->orientation_gpio = -EINVAL;

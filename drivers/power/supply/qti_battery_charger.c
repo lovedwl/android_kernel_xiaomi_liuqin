@@ -1967,7 +1967,7 @@ static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 	int rc;
 
 	psy_cfg.drv_data = bcdev;
-	psy_cfg.of_node = bcdev->dev->of_node;
+	psy_cfg.fwnode = dev_fwnode(bcdev->dev);
 
 	bcdev->psy_list[PSY_TYPE_BATTERY].psy =
 		devm_power_supply_register(bcdev->dev, &batt_psy_desc,
@@ -2483,7 +2483,7 @@ static ssize_t wls_debug_store(const struct class *c,
 	req_msg.hdr.opcode = pst->opcode_set;
 	
 	memset(req_msg.data, '\0', sizeof(req_msg.data));
-	strncpy(req_msg.data, buf, count);
+	memcpy(req_msg.data, buf, min(count, sizeof(req_msg.data) - 1));
 
 	rc = battery_chg_write(bcdev, &req_msg, sizeof(req_msg));
 	if (rc < 0)
@@ -2758,7 +2758,7 @@ static ssize_t verify_digest_store(const struct class *c,
 				XM_PROP_VERIFY_DIGEST, random_2s);
 	} else {
 		memset(kbuf_1s, 0, sizeof(kbuf_1s));
-		strncpy(kbuf_1s, buf, count - 1);
+		memcpy(kbuf_1s, buf, min(count, sizeof(kbuf_1s) - 1));
 		StringToHex(kbuf_1s, random_1s, &i);
 		rc = write_verify_digest_prop_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
 				XM_PROP_VERIFY_DIGEST, random_1s);

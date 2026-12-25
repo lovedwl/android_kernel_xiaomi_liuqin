@@ -9,6 +9,7 @@
 
 #include <linux/types.h>
 #include <drm/drm_mipi_dsi.h>
+#include <drm/drm_print.h>
 #include "msm_drv.h"
 
 #define DSI_H_TOTAL(t) (((t)->h_active) + ((t)->h_back_porch) + \

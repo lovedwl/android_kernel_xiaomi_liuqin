@@ -222,7 +222,8 @@ static inline int msm_pcie_pm_control(enum msm_pcie_pm_opt pm_opt, u32 busnr,
 }
 
 static inline int msm_pcie_set_target_link_speed(u32 rc_idx,
-						u32 target_link_speed)
+						u32 target_link_speed,
+						bool force)
 {
 	return -ENODEV;
 }

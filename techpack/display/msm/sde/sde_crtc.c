@@ -5936,8 +5936,8 @@ static int _sde_crtc_check_plane_layout(struct drm_crtc *crtc,
 	sde_crtc_get_resolution(crtc, crtc_state, mode, &crtc_width, &crtc_height);
 
 	drm_atomic_crtc_state_for_each_plane(plane, crtc_state) {
-		plane_state = drm_atomic_get_existing_plane_state(
-				crtc_state->state, plane);
+		plane_state = drm_atomic_get_new_plane_state(
+					crtc_state->state, plane);
 		if (!plane_state)
 			continue;
 

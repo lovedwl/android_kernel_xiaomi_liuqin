@@ -74,8 +74,7 @@ static struct dma_fence_array *spec_fence_array_create(unsigned int num_fences,
 		return NULL;
 
 	array->num_fences = num_fences;
-	spin_lock_init(&array->lock);
-	dma_fence_init(&array->base, &dma_fence_array_ops, &array->lock,
+	dma_fence_init(&array->base, &dma_fence_array_ops, NULL,
 		       dma_fence_context_alloc(1), 0);
 	init_irq_work(&array->work, spec_fence_array_work);
 	atomic_set(&array->num_pending, signal_any ? 1 : num_fences);
@@ -340,7 +339,7 @@ static int spec_sync_bind_array(struct fence_bind_data *sync_bind_info)
 		goto out;
 	}
 
-	spin_lock(fence->lock);
+	spin_lock(dma_fence_spinlock(fence));
 	fence_array->fences = fence_list;
 	for (i = 0; i < num_fences; i++) {
 		user_fence = sync_file_get_fence(user_fds[i]);
@@ -358,9 +357,9 @@ static int spec_sync_bind_array(struct fence_bind_data *sync_bind_info)
 
 	set_bit(SPEC_FENCE_FLAG_ARRAY_BIND, &fence->flags);
 	clear_bit(DMA_FENCE_FLAG_ENABLE_SIGNAL_BIT, &fence->flags);
-	spin_unlock(fence->lock);
+	spin_unlock(dma_fence_spinlock(fence));
 
-	dma_fence_enable_sw_signaling(&fence_array->base);
+	dma_fence_enable_signaling(&fence_array->base);
 
 	clear_fence_array_tracker(false);
 
@@ -373,7 +372,7 @@ bind_invalid:
 		fence_array->fences = NULL;
 		fence_array->num_fences = 0;
 		dma_fence_set_error(fence, -EINVAL);
-		spin_unlock(fence->lock);
+			spin_unlock(dma_fence_spinlock(fence));
 		dma_fence_signal(fence);
 		clear_fence_array_tracker(false);
 	}

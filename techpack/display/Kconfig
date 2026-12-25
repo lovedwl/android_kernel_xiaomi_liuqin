@@ -6,6 +6,8 @@
 
 config DRM_MSM_SDE
 	bool "MSM DRM SDE display"
+	select DRM_CLIENT
+	select DRM_DISPLAY_HELPER
 
 config DRM_MSM_DP_MST
 	bool "MSM DRM DP MST"

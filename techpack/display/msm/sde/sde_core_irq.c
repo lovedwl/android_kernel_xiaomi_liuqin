@@ -592,8 +592,8 @@ int sde_core_irq_domain_add(struct sde_kms *sde_kms)
 
 	dev = sde_kms->dev->dev;
 
-	domain = irq_domain_add_linear(dev->of_node, 32,
-			&sde_core_irqdomain_ops, sde_kms);
+	domain = irq_domain_create_linear(dev_fwnode(dev), 32,
+					  &sde_core_irqdomain_ops, sde_kms);
 	if (!domain) {
 		pr_err("failed to add irq_domain\n");
 		return -EINVAL;

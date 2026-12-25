@@ -31,6 +31,7 @@
 #include <linux/errno.h>
 
 #include <drm/drm_atomic_helper.h>
+#include <drm/drm_atomic_state_helper.h>
 #include <drm/drm_atomic.h>
 #include <drm/drm_crtc.h>
 #include <drm/display/drm_dp_mst_helper.h>
@@ -160,6 +161,20 @@ struct dp_mst_encoder_info_cache {
 struct dp_mst_private dp_mst;
 struct dp_mst_encoder_info_cache dp_mst_enc_cache;
 
+static struct drm_private_state *dp_mst_create_bridge_state(
+		struct drm_private_obj *obj)
+{
+	struct dp_mst_bridge_state *state;
+
+	state = kzalloc(sizeof(*state), GFP_KERNEL);
+	if (!state)
+		return ERR_PTR(-ENOMEM);
+
+	__drm_atomic_helper_private_obj_create_state(obj, &state->base);
+
+	return &state->base;
+}
+
 static struct drm_private_state *dp_mst_duplicate_bridge_state(
 		struct drm_private_obj *obj)
 {
@@ -184,6 +199,7 @@ static void dp_mst_destroy_bridge_state(struct drm_private_obj *obj,
 }
 
 static const struct drm_private_state_funcs dp_mst_bridge_state_funcs = {
+	.atomic_create_state = dp_mst_create_bridge_state,
 	.atomic_duplicate_state = dp_mst_duplicate_bridge_state,
 	.atomic_destroy_state = dp_mst_destroy_bridge_state,
 };
@@ -228,7 +244,7 @@ static fixed20_12 dp_mst_get_pbn_div(struct drm_dp_mst_topology_mgr *mgr)
 	int link_rate = drm_dp_bw_code_to_link_rate(mgr->dpcd[DP_MAX_LINK_RATE]);
 	int lane_count = mgr->dpcd[DP_MAX_LANE_COUNT] & DP_MAX_LANE_COUNT_MASK;
 
-	return drm_dp_get_vc_payload_bw(mgr, link_rate, lane_count);
+	return drm_dp_get_vc_payload_bw(link_rate, lane_count);
 }
 
 static struct drm_dp_mst_atomic_payload *
@@ -474,6 +490,7 @@ static const struct dp_drm_mst_fw_helper_ops drm_dp_mst_fw_helper_ops = {
 /* DP MST Bridge OPs */
 
 static int dp_mst_bridge_attach(struct drm_bridge *dp_bridge,
+				struct drm_encoder *encoder,
 				enum drm_bridge_attach_flags flags)
 {
 	struct dp_mst_bridge *bridge;
@@ -752,7 +769,8 @@ static void _dp_mst_bridge_pre_disable_part2(struct dp_mst_bridge *dp_bridge)
 			dp_bridge->id);
 }
 
-static void dp_mst_bridge_pre_enable(struct drm_bridge *drm_bridge)
+static void dp_mst_bridge_pre_enable(struct drm_bridge *drm_bridge,
+				     struct drm_atomic_commit *state)
 {
 	int rc = 0;
 	struct dp_mst_bridge *bridge;
@@ -817,7 +835,8 @@ end:
 	mutex_unlock(&mst->mst_lock);
 }
 
-static void dp_mst_bridge_enable(struct drm_bridge *drm_bridge)
+static void dp_mst_bridge_enable(struct drm_bridge *drm_bridge,
+				 struct drm_atomic_commit *state)
 {
 	int rc = 0;
 	struct dp_mst_bridge *bridge;
@@ -851,7 +870,8 @@ static void dp_mst_bridge_enable(struct drm_bridge *drm_bridge)
 	SDE_EVT32_EXTERNAL(SDE_EVTLOG_FUNC_EXIT, DP_MST_CONN_ID(bridge));
 }
 
-static void dp_mst_bridge_disable(struct drm_bridge *drm_bridge)
+static void dp_mst_bridge_disable(struct drm_bridge *drm_bridge,
+				  struct drm_atomic_commit *state)
 {
 	int rc = 0;
 	struct dp_mst_bridge *bridge;
@@ -895,7 +915,8 @@ static void dp_mst_bridge_disable(struct drm_bridge *drm_bridge)
 	mutex_unlock(&mst->mst_lock);
 }
 
-static void dp_mst_bridge_post_disable(struct drm_bridge *drm_bridge)
+static void dp_mst_bridge_post_disable(struct drm_bridge *drm_bridge,
+				       struct drm_atomic_commit *state)
 {
 	int rc = 0;
 	struct dp_mst_bridge *bridge;
@@ -979,10 +1000,10 @@ dp_mst_drm_fixed_connector_init(struct dp_display *dp_display,
 static const struct drm_bridge_funcs dp_mst_bridge_ops = {
 	.attach       = dp_mst_bridge_attach,
 	.mode_fixup   = dp_mst_bridge_mode_fixup,
-	.pre_enable   = dp_mst_bridge_pre_enable,
-	.enable       = dp_mst_bridge_enable,
-	.disable      = dp_mst_bridge_disable,
-	.post_disable = dp_mst_bridge_post_disable,
+	.atomic_pre_enable   = dp_mst_bridge_pre_enable,
+	.atomic_enable       = dp_mst_bridge_enable,
+	.atomic_disable      = dp_mst_bridge_disable,
+	.atomic_post_disable = dp_mst_bridge_post_disable,
 	.mode_set     = dp_mst_bridge_mode_set,
 };
 
@@ -990,7 +1011,6 @@ int dp_mst_drm_bridge_init(void *data, struct drm_encoder *encoder)
 {
 	int rc = 0;
 	struct dp_mst_bridge *bridge = NULL;
-	struct dp_mst_bridge_state *state;
 	struct drm_device *dev;
 	struct dp_display *display = data;
 	struct msm_drm_private *priv = NULL;
@@ -1041,15 +1061,12 @@ int dp_mst_drm_bridge_init(void *data, struct drm_encoder *encoder)
 
 	priv->bridges[priv->num_bridges++] = &bridge->base;
 
-	state = kzalloc(sizeof(*state), GFP_KERNEL);
-	if (state == NULL) {
-		rc = -ENOMEM;
+	rc = drm_atomic_private_obj_init(dev, &bridge->obj,
+					 &dp_mst_bridge_state_funcs);
+	if (rc) {
+		DP_ERR("failed to init mst bridge private obj, rc=%d\n", rc);
 		goto end;
 	}
-
-	drm_atomic_private_obj_init(dev, &bridge->obj,
-				    &state->base,
-				    &dp_mst_bridge_state_funcs);
 
 	DP_MST_DEBUG("mst drm bridge init. bridge id:%d\n", i);
 
@@ -1065,7 +1082,6 @@ int dp_mst_drm_bridge_init(void *data, struct drm_encoder *encoder)
 				bridge->encoder);
 		if (bridge->fixed_connector == NULL) {
 			DP_ERR("failed to create fixed connector\n");
-			kfree(state);
 			rc = -ENOMEM;
 			goto end;
 		}

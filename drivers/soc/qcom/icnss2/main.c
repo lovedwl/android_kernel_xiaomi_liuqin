@@ -2322,7 +2322,8 @@ void *icnss_create_ramdump_device(struct icnss_priv *priv, const char *dev_name)
 
 	snprintf(ramdump_info->name, ARRAY_SIZE(ramdump_info->name), "icnss_%s", dev_name);
 
-	ramdump_info->minor = ida_simple_get(&rd_minor_id, 0, RAMDUMP_NUM_DEVICES, GFP_KERNEL);
+	ramdump_info->minor = ida_alloc_range(&rd_minor_id, 0,
+					      RAMDUMP_NUM_DEVICES - 1, GFP_KERNEL);
 	if (ramdump_info->minor < 0) {
 		icnss_pr_err("%s: No more minor numbers left! rc:%d\n", __func__,
 			     ramdump_info->minor);
@@ -2343,7 +2344,7 @@ void *icnss_create_ramdump_device(struct icnss_priv *priv, const char *dev_name)
 	return (void *)ramdump_info;
 
 fail_device_create:
-	ida_simple_remove(&rd_minor_id, ramdump_info->minor);
+	ida_free(&rd_minor_id, ramdump_info->minor);
 fail_out_of_minors:
 	kfree(ramdump_info);
 	return ERR_PTR(ret);
@@ -2566,8 +2567,8 @@ int icnss_thermal_cdev_register(struct device *dev, unsigned long max_state,
 
 	if (of_find_property(dev_node, "#cooling-cells", NULL)) {
 		icnss_tcdev->tcdev = thermal_of_cooling_device_register(
-						dev_node,
-						cdev_node_name, icnss_tcdev,
+							dev_node, 0,
+							cdev_node_name, icnss_tcdev,
 						&icnss_cooling_ops);
 		if (IS_ERR_OR_NULL(icnss_tcdev->tcdev)) {
 			ret = PTR_ERR(icnss_tcdev->tcdev);
@@ -4355,7 +4356,7 @@ void icnss_destroy_ramdump_device(struct icnss_ramdump_info *ramdump_info)
 
 	device_unregister(ramdump_info->dev);
 
-	ida_simple_remove(&rd_minor_id, ramdump_info->minor);
+	ida_free(&rd_minor_id, ramdump_info->minor);
 
 	kfree(ramdump_info);
 }
@@ -4661,3 +4662,4 @@ module_exit(icnss_exit);
 
 MODULE_LICENSE("GPL v2");
 MODULE_DESCRIPTION("iWCN CORE platform driver");
+MODULE_IMPORT_NS("IIO_CONSUMER");

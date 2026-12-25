@@ -492,7 +492,7 @@ static ssize_t config_show(struct kobject *kobj,
 			int val;
 
 			if (j == NUM_ORDERS - 1)
-				strncpy(format, "%d]\n", strlen("%d]\n"));
+				strscpy(format, "%d]\n", sizeof(format));
 			if (i == SOURCE_POOL_FREE_ORDER ||
 					i == RESERVE_POOL_FREE_ORDER)
 				val = atomic_read(&(config_show_pool[i][j]->count));

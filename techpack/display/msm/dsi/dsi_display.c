@@ -568,9 +568,7 @@ free_aspace_cb:
 	msm_gem_address_space_unregister_cb(display->aspace,
 			dsi_display_aspace_cb_locked, display);
 free_gem:
-	mutex_lock(&display->drm_dev->struct_mutex);
 	msm_gem_free_object(display->tx_cmd_buf);
-	mutex_unlock(&display->drm_dev->struct_mutex);
 error:
 	return rc;
 }
@@ -8934,6 +8932,7 @@ static void dsi_display_handle_poms_te(struct work_struct *work)
 	struct dsi_display *display = NULL;
 	struct delayed_work *dw = to_delayed_work(work);
 	struct mipi_dsi_device *dsi = NULL;
+	struct mipi_dsi_multi_context dsi_ctx;
 	struct dsi_panel *panel = NULL;
 	int rc = 0;
 
@@ -8951,7 +8950,10 @@ static void dsi_display_handle_poms_te(struct work_struct *work)
 	}
 
 	dsi = &panel->mipi_device;
-	rc = mipi_dsi_dcs_set_tear_off(dsi);
+	dsi_ctx.dsi = dsi;
+	dsi_ctx.accum_err = 0;
+	mipi_dsi_dcs_set_tear_off_multi(&dsi_ctx);
+	rc = dsi_ctx.accum_err;
 
 error:
 	mutex_unlock(&panel->panel_lock);

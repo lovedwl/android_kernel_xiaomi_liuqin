@@ -449,7 +449,7 @@ static int msm_msi_alloc_domains(struct msm_msi *msi)
 	}
 
 	msi->msi_domain = pci_msi_create_irq_domain(
-					of_node_to_fwnode(msi->of_node),
+					of_fwnode_handle(msi->of_node),
 					&msm_msi_domain_info,
 					msi->inner_domain);
 	if (!msi->msi_domain) {

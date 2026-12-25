@@ -19,6 +19,7 @@
  */
 struct dp_hpd *dp_gpio_hpd_get(struct device *dev,
 	struct dp_hpd_cb *cb);
+int dp_gpio_hpd_register(struct dp_hpd *dp_hpd);
 
 /**
  * dp_gpio_hpd_put()
