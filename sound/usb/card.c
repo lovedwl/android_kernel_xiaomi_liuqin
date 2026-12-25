@@ -841,7 +841,6 @@ static int snd_usb_audio_create(struct usb_interface *intf,
 	chip = card->private_data;
 	mutex_init(&chip->mutex);
 	mutex_init(&chip->dev_lock);
-	init_waitqueue_head(&chip->shutdown_wait);
 	chip->index = idx;
 	chip->dev = dev;
 	chip->card = card;

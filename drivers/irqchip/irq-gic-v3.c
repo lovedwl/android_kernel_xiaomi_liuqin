@@ -20,6 +20,7 @@
 #include <linux/percpu.h>
 #include <linux/refcount.h>
 #include <linux/slab.h>
+#include <linux/syscore_ops.h>
 #include <linux/iopoll.h>
 #include <trace/hooks/gic_v3.h>
 #include <trace/hooks/gic.h>
@@ -1494,7 +1495,7 @@ static inline void gic_cpu_pm_init(void) { }
 #endif /* CONFIG_CPU_PM */
 
 #ifdef CONFIG_PM
-static int gic_v3_suspend(void)
+static int gic_v3_suspend(void *data)
 {
 	int ret = 0;
 	trace_android_vh_gic_v3_suspend(&gic_data, &ret);
@@ -1507,14 +1508,23 @@ void gic_resume(void)
 }
 EXPORT_SYMBOL_GPL(gic_resume);
 
-static struct syscore_ops gic_syscore_ops = {
+static void gic_syscore_resume(void *data)
+{
+	gic_resume();
+}
+
+static const struct syscore_ops gic_syscore_ops = {
 	.suspend = gic_v3_suspend,
-	.resume = gic_resume,
+	.resume = gic_syscore_resume,
+};
+
+static struct syscore gic_syscore = {
+	.ops = &gic_syscore_ops,
 };
 
 static void gic_syscore_init(void)
 {
-	register_syscore_ops(&gic_syscore_ops);
+	register_syscore(&gic_syscore);
 }
 
 #else
@@ -2068,6 +2078,7 @@ static int __init gic_init_bases(phys_addr_t dist_phys_base,
 	gic_enable_nmi_support();
 	gic_smp_init();
 	gic_cpu_pm_init();
+	gic_syscore_init();
 
 	if (gic_dist_supports_lpis()) {
 		its_init(handle, &gic_data.rdists, gic_data.domain, dist_prio_irq);
