@@ -17,9 +17,10 @@
  */
 u32 qcom_dma_heap_get_vmid_perms(u32 vmid)
 {
-	if (vmid == VMID_HLOS)
-		return PERM_READ | PERM_WRITE | PERM_EXEC;
-	if (vmid == VMID_CP_SEC_DISPLAY)
+	/* Stock DT sets qcom,vmid-cp-camera-preview-ro, so match
+	 * vendor msm_secure_get_vmid_perms(): CAMERA_PREVIEW is read-only.
+	 */
+	if (vmid == VMID_CP_SEC_DISPLAY || vmid == VMID_CP_CAMERA_PREVIEW)
 		return PERM_READ;
 	if (vmid == VMID_CP_CDSP)
 		return PERM_READ | PERM_WRITE | PERM_EXEC;
@@ -260,7 +261,7 @@ static int hyp_unassign_sg(struct sg_table *sgt, int *source_vm_list,
 		goto out;
 
 	if (clear_page_private)
-		for_each_sg(sgt->sgl, sg, sgt->nents, i)
+		for_each_sg(sgt->sgl, sg, sgt->orig_nents, i)
 			ClearPagePrivate(sg_page(sg));
 out:
 	return ret;
@@ -299,7 +300,7 @@ static int hyp_assign_sg(struct sg_table *sgt, int *dest_vm_list,
 		goto out_free_dest;
 	}
 	if (set_page_private)
-		for_each_sg(sgt->sgl, sg, sgt->nents, i)
+		for_each_sg(sgt->sgl, sg, sgt->orig_nents, i)
 			SetPagePrivate(sg_page(sg));
 
 out_free_dest:
