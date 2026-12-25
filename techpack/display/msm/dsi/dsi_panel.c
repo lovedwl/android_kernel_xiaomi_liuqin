@@ -3881,7 +3881,7 @@ void dsi_panel_put(struct dsi_panel *panel)
 	dsi_panel_esd_config_deinit(&panel->esd_config);
 
 	kfree(panel->avr_caps.avr_step_fps_list);
-	kfree(panel);
+	drm_panel_put(&panel->drm_panel);
 }
 
 int dsi_panel_drv_init(struct dsi_panel *panel,

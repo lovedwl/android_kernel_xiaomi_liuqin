@@ -218,62 +218,69 @@ static void msm_msi_unmask_irq(struct irq_data *data)
 	spin_unlock_irqrestore(&msi->cfg_lock, flags);
 }
 
+static void msm_msi_write_msg(struct irq_data *irq_data, struct msi_msg *msg)
+{
+	struct msi_desc *desc = irq_data_get_msi_desc(irq_data);
+
+	/*
+	 * For MSI-X desc->irq is always equal to irq_data->irq. For MSI
+	 * only the first interrupt of a multi-MSI vector writes the message.
+	 */
+	if (desc->irq == irq_data->irq)
+		pci_write_msi_msg(irq_data->irq, msg);
+}
+
 static struct irq_chip msm_msi_irq_chip = {
 	.name = "gic_msm_pci_msi",
 	.irq_enable = msm_msi_unmask_irq,
 	.irq_disable = msm_msi_mask_irq,
 	.irq_mask = msm_msi_mask_irq,
 	.irq_unmask = msm_msi_unmask_irq,
+	.irq_write_msi_msg = msm_msi_write_msg,
+	.flags = IRQCHIP_ONESHOT_SAFE,
 };
 
 static int msm_msi_domain_prepare(struct irq_domain *domain, struct device *dev,
-				int nvec, msi_alloc_info_t *arg)
+				  int nvec, msi_alloc_info_t *arg)
 {
-	struct msm_msi *msi = domain->parent->host_data;
-	struct msm_msi_client *client;
-
-	client = devm_kzalloc(msi->dev, sizeof(*client), GFP_KERNEL);
-	if (!client)
-		return -ENOMEM;
-
-	client->msi = msi;
-	client->dev = dev;
-	client->msi_addr = msi->msi_addr;
-
-	/*
-	 * Accesses to QGIC MSI doorbell register goes through PCIe SMMU and
-	 * needs to be mapped. Synopsys MSI doorbell is within the PCIe core
-	 * and does not need to be mapped.
-	 */
-	if (msi->type == MSM_MSI_TYPE_QCOM) {
-		client->msi_addr = dma_map_resource(client->dev, msi->msi_addr,
-					msi->msi_addr_size, DMA_FROM_DEVICE, 0);
-		if (dma_mapping_error(client->dev, client->msi_addr)) {
-			dev_err(msi->dev, "MSI: failed to map msi address\n");
-			client->msi_addr = 0;
-			return -ENOMEM;
-		}
-	}
-
-	mutex_lock(&msi->mutex);
-	list_add_tail(&client->node, &msi->clients);
-	mutex_unlock(&msi->mutex);
-
 	/* zero out struct for framework */
 	memset(arg, 0, sizeof(*arg));
 
 	return 0;
 }
 
+static irq_hw_number_t msm_msi_domain_calc_hwirq(struct msi_desc *desc)
+{
+	struct pci_dev *dev = msi_desc_to_pci_dev(desc);
+
+	return (irq_hw_number_t)desc->msi_index |
+		pci_dev_id(dev) << 11 |
+		((irq_hw_number_t)(pci_domain_nr(dev->bus) & 0xFFFFFFFF)) << 27;
+}
+
+static void msm_msi_domain_set_desc(msi_alloc_info_t *arg, struct msi_desc *desc)
+{
+	arg->desc = desc;
+	arg->hwirq = msm_msi_domain_calc_hwirq(desc);
+}
+
 static struct msi_domain_ops msm_msi_domain_ops = {
 	.msi_prepare = msm_msi_domain_prepare,
+	.set_desc = msm_msi_domain_set_desc,
 };
 
 static struct msi_domain_info msm_msi_domain_info = {
 	.flags = MSI_FLAG_USE_DEF_DOM_OPS | MSI_FLAG_USE_DEF_CHIP_OPS |
-		MSI_FLAG_MULTI_PCI_MSI | MSI_FLAG_PCI_MSIX,
+		MSI_FLAG_MULTI_PCI_MSI | MSI_FLAG_PCI_MSIX |
+		MSI_FLAG_FREE_MSI_DESCS | MSI_FLAG_ACTIVATE_EARLY |
+		MSI_FLAG_DEV_SYSFS |
+#ifdef CONFIG_GENERIC_IRQ_RESERVATION_MODE
+		MSI_FLAG_MUST_REACTIVATE |
+#endif
+		0,
 	.ops = &msm_msi_domain_ops,
 	.chip = &msm_msi_irq_chip,
+	.bus_token = DOMAIN_BUS_PCI_MSI,
 };
 
 static int msm_msi_irq_set_affinity(struct irq_data *data,
@@ -335,9 +342,36 @@ static int msm_msi_irq_domain_alloc(struct irq_domain *domain,
 	}
 
 	if (!client) {
-		dev_err(msi->dev, "MSI: failed to find client dev\n");
-		ret = -ENODEV;
-		goto out;
+		client = devm_kzalloc(msi->dev, sizeof(*client), GFP_KERNEL);
+		if (!client) {
+			ret = -ENOMEM;
+			goto out;
+		}
+
+		client->msi = msi;
+		client->dev = dev;
+		client->msi_addr = msi->msi_addr;
+
+		/*
+		 * Accesses to QGIC MSI doorbell register goes through PCIe SMMU and
+		 * needs to be mapped. Synopsys MSI doorbell is within the PCIe core
+		 * and does not need to be mapped.
+		 */
+		if (msi->type == MSM_MSI_TYPE_QCOM) {
+			client->msi_addr = dma_map_resource(client->dev, msi->msi_addr,
+							    msi->msi_addr_size,
+							    DMA_FROM_DEVICE, 0);
+			if (dma_mapping_error(client->dev, client->msi_addr)) {
+				dev_err(msi->dev, "MSI: failed to map msi address\n");
+				client->msi_addr = 0;
+				devm_kfree(msi->dev, client);
+				client = NULL;
+				ret = -ENOMEM;
+				goto out;
+			}
+		}
+
+		list_add_tail(&client->node, &msi->clients);
 	}
 
 	pos = bitmap_find_next_zero_area(msi->bitmap, msi->nr_virqs, 0,
@@ -365,6 +399,13 @@ static int msm_msi_irq_domain_alloc(struct irq_domain *domain,
 	}
 
 out:
+	if (ret && client && !client->nr_irqs) {
+		if (msi->type == MSM_MSI_TYPE_QCOM)
+			dma_unmap_resource(client->dev, client->msi_addr,
+					   PAGE_SIZE, DMA_FROM_DEVICE, 0);
+		list_del(&client->node);
+		devm_kfree(msi->dev, client);
+	}
 	mutex_unlock(&msi->mutex);
 	return ret;
 }

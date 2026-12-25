@@ -187,6 +187,11 @@ void qcom_minidump(struct rproc *rproc, unsigned int minidump_id, rproc_dumpfn_t
 		return;
 	}
 
+	if (toc_size < offsetof(struct minidump_global_toc, subsystems)) {
+		dev_err(&rproc->dev, "Minidump TOC too small: %zu\n", toc_size);
+		return;
+	}
+
 	/* Derive the number of subsystems from the actual SMEM item size */
 	num_ss = (toc_size - offsetof(struct minidump_global_toc, subsystems)) /
 		 sizeof(struct minidump_subsystem);

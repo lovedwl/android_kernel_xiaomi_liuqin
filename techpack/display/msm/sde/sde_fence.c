@@ -518,11 +518,14 @@ void sde_sync_put(void *fence)
 		dma_fence_put(fence);
 }
 
+static void sde_fence_timeline_value_str(struct dma_fence *fence, char *str,
+					 int size);
+
 void sde_fence_dump(struct dma_fence *fence)
 {
 	char timeline_str[TIMELINE_VAL_LENGTH];
 
-	timeline_str[0] = '\0';
+	sde_fence_timeline_value_str(fence, timeline_str, TIMELINE_VAL_LENGTH);
 
 	SDE_ERROR(
 		"fence drv name:%s timeline name:%s seqno:0x%llx timeline:%s signaled:0x%x status:%d flags:0x%x\n",
@@ -678,6 +681,22 @@ static struct dma_fence_ops sde_fence_ops = {
 	.wait = dma_fence_default_wait,
 	.release = sde_fence_release,
 };
+
+static void sde_fence_timeline_value_str(struct dma_fence *fence, char *str,
+					 int size)
+{
+	struct sde_fence *f = to_sde_fence(fence);
+
+	if (!str || !size)
+		return;
+
+	if (fence->ops != &sde_fence_ops || !f->ctx) {
+		str[0] = '\0';
+		return;
+	}
+
+	snprintf(str, size, "%d", f->ctx->done_count);
+}
 
 /**
  * _sde_fence_create_fd - create fence object and return an fd for it
@@ -943,7 +962,7 @@ void sde_fence_list_dump(struct dma_fence *fence, struct seq_file **s)
 {
 	char timeline_str[TIMELINE_VAL_LENGTH];
 
-	timeline_str[0] = '\0';
+	sde_fence_timeline_value_str(fence, timeline_str, TIMELINE_VAL_LENGTH);
 
 	seq_printf(*s, "fence name:%s timeline name:%s seqno:0x%llx timeline:%s signaled:0x%x\n",
 		fence->ops->get_driver_name(fence),

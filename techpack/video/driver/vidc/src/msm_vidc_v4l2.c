@@ -401,6 +401,11 @@ int msm_v4l2_s_ext_ctrls(struct file *filp, void *fh,
 		return -EINVAL;
 
 	inst_lock(inst, __func__);
+	if (is_session_error(inst)) {
+		i_vpr_e(inst, "%s: inst in error state\n", __func__);
+		rc = -EBUSY;
+		goto unlock;
+	}
 	for (i = 0; i < ctrls->count; i++) {
 		if (!msm_vidc_allow_s_ctrl(inst,
 					   ctrls->controls[i].id)) {
