@@ -840,6 +840,7 @@ void *msm_vidc_open(void *vidc_core, u32 session_type)
 	inst->ipsc_properties_set = false;
 	inst->opsc_properties_set = false;
 	inst->psc_or_last_flag_discarded = false;
+	inst->drc_last_flag_pending = false;
 	inst->has_bframe = false;
 	inst->auto_framerate = DEFAULT_FPS << 16;
 	kref_init(&inst->kref);

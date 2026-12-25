@@ -1980,8 +1980,14 @@ int msm_vidc_state_change_streamon(struct msm_vidc_inst *inst, u32 type)
 	if (type == INPUT_MPLANE) {
 		if (inst->state == MSM_VIDC_OPEN)
 			new_state = MSM_VIDC_START_INPUT;
-		else if (inst->state == MSM_VIDC_START_OUTPUT)
-			new_state = MSM_VIDC_START;
+		else if (inst->state == MSM_VIDC_START_OUTPUT) {
+			if (inst->drc_last_flag_pending) {
+				inst->drc_last_flag_pending = false;
+				new_state = MSM_VIDC_DRC_LAST_FLAG;
+			} else {
+				new_state = MSM_VIDC_START;
+			}
+		}
 	} else if (type == OUTPUT_MPLANE) {
 		if (inst->state == MSM_VIDC_OPEN) {
 			new_state = MSM_VIDC_START_OUTPUT;
@@ -2023,8 +2029,11 @@ int msm_vidc_state_change_streamoff(struct msm_vidc_inst *inst, u32 type)
 			new_state = MSM_VIDC_OPEN;
 		} else if (inst->state == MSM_VIDC_START) {
 			new_state = MSM_VIDC_START_OUTPUT;
+		} else if (inst->state == MSM_VIDC_DRC_LAST_FLAG) {
+			i_vpr_e(inst, "drc_last_flag handling pending\n");
+			inst->drc_last_flag_pending = true;
+			new_state = MSM_VIDC_START_OUTPUT;
 		} else if (inst->state == MSM_VIDC_DRC ||
-				   inst->state == MSM_VIDC_DRC_LAST_FLAG ||
 				   inst->state == MSM_VIDC_DRAIN ||
 				   inst->state == MSM_VIDC_DRAIN_LAST_FLAG ||
 				   inst->state == MSM_VIDC_DRC_DRAIN ||
