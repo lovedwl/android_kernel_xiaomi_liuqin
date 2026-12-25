@@ -3438,3 +3438,20 @@
 	};
 
 };
+
+/*
+ * Xiaomi's vendor battery charger driver.  It registers the qcom-battery
+ * class (/sys/class/qcom-battery/authentic), which batterysecret reads;
+ * the mainline qcom_battmgr alone does not provide that class.  Keep it
+ * under /soc, and NOT as a child of pmic-glink: pmic_glink_altmode and
+ * ucsi_glink iterate PMIC glink children and require every child to carry
+ * a "reg" property.  Properties are the stock FDT's qcom,battery_charger.
+ */
+&soc {
+	qcom_battery_charger: qcom,battery_charger {
+		compatible = "qcom,battery-charger";
+		qcom,thermal-mitigation = <0x2dc6c0 0x16e360 0xf4240 0x7a120>;
+		qcom,wireless-fw-name = "idt9415.bin";
+		qcom,shutdown-voltage = <0xd16>;
+	};
+};
