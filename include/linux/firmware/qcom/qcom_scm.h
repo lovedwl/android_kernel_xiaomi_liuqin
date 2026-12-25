@@ -79,16 +79,18 @@ int qcom_scm_dcvs_update_ca_v2(int level, s64 total_time, s64 busy_time,
 int qcom_scm_enable_shm_bridge(void);
 int qcom_scm_delete_shm_bridge(u64 handle);
 int qcom_scm_create_shm_bridge(u64 pfn_and_ns_perm_flags,
-			u64 ipfn_and_s_perm_flags, u64 size_and_flags,
-			u64 ns_vmids, u64 *handle);
+			       u64 ipfn_and_s_perm_flags, u64 size_and_flags,
+			       u64 ns_vmids, u64 *handle);
 int qcom_scm_invoke_smc(phys_addr_t in_buf, size_t in_buf_size,
 			phys_addr_t out_buf, size_t out_buf_size, int32_t *result,
 			u64 *response_type, unsigned int *data);
 int qcom_scm_invoke_smc_legacy(phys_addr_t in_buf, size_t in_buf_size,
-			phys_addr_t out_buf, size_t out_buf_size, int32_t *result,
-			u64 *response_type, unsigned int *data);
+			       phys_addr_t out_buf, size_t out_buf_size,
+			       int32_t *result, u64 *response_type,
+			       unsigned int *data);
 int qcom_scm_invoke_callback_response(phys_addr_t out_buf, size_t out_buf_size,
-			int32_t *result, u64 *response_type, unsigned int *data);
+				      int32_t *result, u64 *response_type,
+				      unsigned int *data);
 
 /* TZ log / qsee log SCM calls (ported from msm-5.10) */
 int qcom_scm_get_tz_log_feat_id(u64 *version);
@@ -112,23 +114,36 @@ struct qcom_scm_pas_context {
 	void *ptr;
 	dma_addr_t phys;
 	ssize_t size;
+	bool use_tzmem;
 };
 
+struct qcom_scm_pas_context *devm_qcom_scm_pas_context_alloc(struct device *dev,
+							     u32 pas_id,
+							     phys_addr_t mem_phys,
+							     size_t mem_size);
 int qcom_scm_pas_init_image(u32 pas_id, const void *metadata, size_t size,
 			    struct qcom_scm_pas_context *ctx);
 int qcom_scm_pas_init_image_phys(u32 pas_id, dma_addr_t metadata);
+void qcom_scm_pas_metadata_release(struct qcom_scm_pas_context *ctx);
 int qcom_scm_pas_mem_setup(u32 pas_id, phys_addr_t addr, phys_addr_t size);
 int qcom_scm_pas_auth_and_reset(u32 pas_id);
 int qcom_scm_pas_shutdown(u32 pas_id);
 int qcom_scm_pas_shutdown_retry(u32 pas_id);
 bool qcom_scm_pas_supported(u32 pas_id);
 void *qcom_get_scm_device(void);
+struct resource_table *qcom_scm_pas_get_rsc_table(struct qcom_scm_pas_context *ctx,
+						  void *input_rt, size_t input_rt_size,
+						  size_t *output_rt_size);
+
+int qcom_scm_pas_prepare_and_auth_reset(struct qcom_scm_pas_context *ctx);
 
 int qcom_scm_io_readl(phys_addr_t addr, unsigned int *val);
 int qcom_scm_io_writel(phys_addr_t addr, unsigned int val);
 
 bool qcom_scm_restore_sec_cfg_available(void);
 int qcom_scm_restore_sec_cfg(u32 device_id, u32 spare);
+int qcom_scm_set_gpu_smmu_aperture(unsigned int context_bank);
+bool qcom_scm_set_gpu_smmu_aperture_is_available(void);
 int qcom_scm_iommu_secure_ptbl_size(u32 spare, size_t *size);
 int qcom_scm_iommu_secure_ptbl_init(u64 addr, u32 size, u32 spare);
 int qcom_scm_iommu_set_cp_pool_size(u32 spare, u32 size);
@@ -156,7 +171,7 @@ int qcom_scm_prepare_ice_key(const u8 *lt_key, size_t lt_key_size,
 int qcom_scm_import_ice_key(const u8 *raw_key, size_t raw_key_size,
 			    u8 *lt_key, size_t lt_key_size);
 
-/* Vendor (msm-5.10) ICE interfaces used by the UFS driver on SM8450+. */
+/* Vendor (msm-5.10) ICE interfaces used by crypto-qti-hwkm on SM8450+. */
 int qcom_scm_config_set_ice_key(u32 index, phys_addr_t paddr, size_t size,
 				u32 cipher, unsigned int data_unit,
 				unsigned int ce);
@@ -198,7 +213,6 @@ bool qcom_scm_lmh_dcvsh_available(void);
 
 int qcom_scm_gpu_init_regs(u32 gpu_req);
 
-int qcom_scm_shm_bridge_enable(struct device *scm_dev);
 int qcom_scm_get_sec_dump_state(u32 *dump_state);
 int qcom_scm_shm_bridge_create(struct device *dev, u64 pfn_and_ns_perm_flags,
 			       u64 ipfn_and_s_perm_flags, u64 size_and_flags,
@@ -226,5 +240,11 @@ static inline int qcom_scm_qseecom_app_send(u32 app_id,
 }
 
 #endif /* CONFIG_QCOM_QSEECOM */
+
+int qcom_scm_qtee_invoke_smc(phys_addr_t inbuf, size_t inbuf_size,
+			     phys_addr_t outbuf, size_t outbuf_size,
+			     u64 *result, u64 *response_type);
+int qcom_scm_qtee_callback_response(phys_addr_t buf, size_t buf_size,
+				    u64 *result, u64 *response_type);
 
 #endif

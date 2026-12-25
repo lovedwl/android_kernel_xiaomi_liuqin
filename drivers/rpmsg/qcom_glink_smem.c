@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Copyright (c) 2016, 2019 Linaro Ltd
- * Copyright (c) 2018-2019, The Linux Foundation, All rights reserved.
+ * Copyright (c) 2016, Linaro Ltd
  */
 
 #include <linux/io.h>
@@ -42,7 +41,7 @@ struct glink_smem_pipe {
 
 	void *fifo;
 
-	int remote_pid;
+	u32 remote_pid;
 };
 
 #define to_smem_pipe(p) container_of(p, struct glink_smem_pipe, native)
@@ -82,7 +81,7 @@ static size_t glink_smem_rx_avail(struct qcom_glink_pipe *np)
 	return len;
 }
 
-static void glink_smem_rx_peak(struct qcom_glink_pipe *np,
+static void glink_smem_rx_peek(struct qcom_glink_pipe *np,
 			       void *data, unsigned int offset, size_t count)
 {
 	struct glink_smem_pipe *pipe = to_smem_pipe(np);
@@ -90,13 +89,19 @@ static void glink_smem_rx_peak(struct qcom_glink_pipe *np,
 	u32 tail;
 
 	tail = le32_to_cpu(*pipe->tail);
-
-	if (WARN_ON_ONCE(tail > pipe->native.length))
+	if (WARN_ON_ONCE(tail >= pipe->native.length))
 		return;
 
 	tail += offset;
 	if (tail >= pipe->native.length)
 		tail -= pipe->native.length;
+
+	/*
+	 * Order the availability (head) read in glink_smem_rx_avail()
+	 * against the FIFO payload read below, so APPS never consumes
+	 * stale data the remote has not yet published.
+	 */
+	rmb();
 
 	len = min_t(size_t, count, pipe->native.length - tail);
 	if (len)
@@ -153,7 +158,7 @@ static unsigned int glink_smem_tx_write_one(struct glink_smem_pipe *pipe,
 {
 	size_t len;
 
-	if (WARN_ON_ONCE(head > pipe->native.length))
+	if (WARN_ON_ONCE(head >= pipe->native.length))
 		return head;
 
 	len = min_t(size_t, count, pipe->native.length - head);
@@ -210,7 +215,7 @@ struct qcom_glink *qcom_glink_smem_register(struct device *parent,
 	size_t size;
 	int ret;
 
-	dev = kzalloc(sizeof(*dev), GFP_KERNEL);
+	dev = kzalloc_obj(*dev);
 	if (!dev)
 		return ERR_PTR(-ENOMEM);
 
@@ -281,7 +286,7 @@ struct qcom_glink *qcom_glink_smem_register(struct device *parent,
 	}
 
 	rx_pipe->native.avail = glink_smem_rx_avail;
-	rx_pipe->native.peak = glink_smem_rx_peak;
+	rx_pipe->native.peak = glink_smem_rx_peek;
 	rx_pipe->native.advance = glink_smem_rx_advance;
 	rx_pipe->remote_pid = remote_pid;
 
