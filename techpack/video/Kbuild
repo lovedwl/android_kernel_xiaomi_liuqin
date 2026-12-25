@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 
-ifneq ($(CONFIG_ARCH_MONACO), y)
-KBUILD_CPPFLAGS += -DCONFIG_MSM_MMRM=1
-endif
+# liuqin: msm-mmrm is not ported to ACK 6.12; leave CONFIG_MSM_MMRM
+# undefined so msm_vidc uses the direct clk_set_rate path.
 
 ifeq ($(CONFIG_ARCH_WAIPIO), y)
 include $(VIDEO_ROOT)/config/waipio_video.conf
