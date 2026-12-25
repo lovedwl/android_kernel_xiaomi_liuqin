@@ -2427,6 +2427,16 @@
 	remote-endpoint = <&pmic_glink_ss_in>;
 };
 
+/* Video clock controller: SM8475 needs both MMCX and MXC supplies. */
+&videocc {
+	compatible = "qcom,sm8475-videocc";
+	power-domains = <&rpmhpd RPMHPD_MMCX>,
+			<&rpmhpd RPMHPD_MXC>;
+	required-opps = <&rpmhpd_opp_nom>,
+			<&rpmhpd_opp_nom>;
+	status = "okay";
+};
+
 /* Camera control path: enable SM8475 CAMCC and the rear camera's CCI0. */
 &camcc {
 	compatible = "qcom,sm8475-camcc";
