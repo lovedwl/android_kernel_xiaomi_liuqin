@@ -21,6 +21,7 @@
 
 #include <linux/delay.h>
 #include <linux/input.h>
+#include <linux/notifier.h>
 #include <linux/of.h>
 #include <linux/spi/spi.h>
 #include <linux/uaccess.h>
@@ -279,6 +280,9 @@ bool nvt_get_dbgfw_status(void);
 int32_t nvt_set_pocket_palm_switch(uint8_t pocket_palm_switch);
 int32_t nvt_wait_auto_copy(void);
 int32_t disable_pen_input_device(bool disable);
+/* Xiaomi qti_battery_charger pen charge-state notifier (exported there). */
+int pen_charge_state_notifier_register_client(struct notifier_block *nb);
+int pen_charge_state_notifier_unregister_client(struct notifier_block *nb);
 #if NVT_TOUCH_ESD_PROTECT
 extern void nvt_esd_check_enable(uint8_t enable);
 #endif /* #if NVT_TOUCH_ESD_PROTECT */

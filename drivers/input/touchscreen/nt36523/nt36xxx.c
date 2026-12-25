@@ -27,6 +27,7 @@
 #include <linux/of_irq.h>
 #include <linux/init.h>
 #include <linux/string.h>
+#include <linux/seq_file.h>
 
 #include <drm/drm_vblank.h>
 
@@ -56,6 +57,19 @@ static int32_t nvt_ts_suspend(struct device *dev);
 static int32_t nvt_ts_resume(struct device *dev);
 static void nvt_set_touch_awake_state(struct nvt_ts_data *ts_core,
 				      bool awake);
+static int update_pen_status(int force);
+static void nvt_pen_charge_state_change_work(struct work_struct *work);
+static int nvt_pen_charge_state_notifier_callback(struct notifier_block *nb,
+						   unsigned long action,
+						   void *data);
+static void nvt_ts_wakeup_gesture_report(uint8_t gesture_id,
+					  const uint8_t *buf);
+static void nvt_ts_pen_gesture_report(uint8_t gesture_id);
+static void nvt_set_gesture_mode(int mode);
+static void nvt_enable_doubleclick(void);
+static int nvt_extra_proc_init(void);
+static void nvt_extra_proc_deinit(void);
+static bool update_pen_status_enable_last;
 
 uint32_t ENG_RST_ADDR  = 0x7FFF80;
 uint32_t SWRST_N8_ADDR = 0; //read from dtsi
@@ -1039,6 +1053,14 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 		goto XFER_ERROR;
 	}
 
+	/* While suspended only wake-up gesture events are parsed (stock 0x476b0). */
+	if (!READ_ONCE(ts->touch_awake)) {
+		nvt_ts_wakeup_gesture_report(point_data[1] >> 3, point_data);
+		if (ts->pen_support)
+			nvt_ts_pen_gesture_report(point_data[66]);
+		goto XFER_ERROR;
+	}
+
 	finger_cnt = 0;
 
 	for (i = 0; i < ts->max_touch_num; i++) {
@@ -1301,6 +1323,163 @@ int32_t disable_pen_input_device(bool disable)
 	return __nvt_set_pen_state(disable);
 }
 
+/*
+ * Xiaomi stylus charge-state notifier, restored from the stock .ko
+ * (nvt_pen_charge_state_notifier_callback @0x497bc,
+ *  nvt_pen_charge_state_change_work @0x49608, update_pen_status @0x43c8c).
+ * qti_battery_charger broadcasts pen_charge_state_notifier with the pen-hall
+ * state; while the pen sits on its charger the pen input device must be off.
+ */
+static ATOMIC_NOTIFIER_HEAD(pen_charge_state_notifier);
+
+int pen_charge_state_notifier_register_client(struct notifier_block *nb)
+{
+	return atomic_notifier_chain_register(&pen_charge_state_notifier, nb);
+}
+EXPORT_SYMBOL_GPL(pen_charge_state_notifier_register_client);
+
+int pen_charge_state_notifier_unregister_client(struct notifier_block *nb)
+{
+	return atomic_notifier_chain_unregister(&pen_charge_state_notifier, nb);
+}
+EXPORT_SYMBOL_GPL(pen_charge_state_notifier_unregister_client);
+
+void pen_charge_state_notifier_call(unsigned long val, void *data)
+{
+	atomic_notifier_call_chain(&pen_charge_state_notifier, val, data);
+}
+EXPORT_SYMBOL_GPL(pen_charge_state_notifier_call);
+
+static int update_pen_status(int force)
+{
+	struct nvt_ts_data *ts_core = ts;
+	bool enable;
+	int ret = 0;
+
+	if (!ts_core || !READ_ONCE(ts_core->touch_awake))
+		return 0;
+
+	mutex_lock(&ts_core->lock);
+	enable = ts_core->pen_input_dev_enable && !ts_core->pen_is_charge;
+	if (force || enable != update_pen_status_enable_last) {
+		ret = __nvt_set_pen_state(!enable);
+		if (!ret)
+			update_pen_status_enable_last = enable;
+	}
+	mutex_unlock(&ts_core->lock);
+
+	return ret;
+}
+
+static void nvt_pen_charge_state_change_work(struct work_struct *work)
+{
+	struct nvt_ts_data *ts_core =
+		container_of(work, struct nvt_ts_data, pen_charge_state_change_work);
+
+	NVT_LOG("pen charge state change work\n");
+	if (ts_core && ts_core == ts)
+		update_pen_status(0);
+}
+
+static int nvt_pen_charge_state_notifier_callback(struct notifier_block *nb,
+						   unsigned long action,
+						   void *data)
+{
+	if (!ts)
+		return NOTIFY_DONE;
+
+	ts->pen_is_charge = action != 0;
+	NVT_LOG("pen_charge_state_notifier: pen_is_charge=%d\n",
+		ts->pen_is_charge);
+	release_pen_event();
+	queue_work(system_wq, &ts->pen_charge_state_change_work);
+
+	return NOTIFY_OK;
+}
+
+/* Restored from stock 0x42ebc: report a wake-up gesture key. */
+static void nvt_ts_wakeup_gesture_report(uint8_t gesture_id, const uint8_t *buf)
+{
+	uint8_t id = gesture_id;
+	int keycode;
+
+	if (gesture_id == 30 && buf[2] == 1)
+		id = buf[3];
+	else if (gesture_id >= 31)
+		return;
+
+	switch (id) {
+	case 0x0C: case 0x0D: case 0x0E: case 0x0F:
+	case 0x10: case 0x11: case 0x12: case 0x13:
+	case 0x14: case 0x15: case 0x16: case 0x17:
+		keycode = 116; /* KEY_POWER */
+		break;
+	case 0x18:
+		keycode = 143; /* KEY_WAKEUP */
+		break;
+	default:
+		return;
+	}
+
+	input_report_key(ts->input_dev, keycode, 1);
+	input_sync(ts->input_dev);
+	input_report_key(ts->input_dev, keycode, 0);
+	input_sync(ts->input_dev);
+}
+
+/* Restored from stock 0x43650: pen one-click wake-up gesture. */
+static void nvt_ts_pen_gesture_report(uint8_t gesture_id)
+{
+	if (gesture_id != 25 || !(ts->db_wakeup & 2))
+		return;
+
+	input_event(ts->pen_input_dev, EV_ABS, ABS_X, 1);
+	input_event(ts->pen_input_dev, EV_ABS, ABS_Y, 1);
+	input_event(ts->pen_input_dev, EV_ABS, ABS_PRESSURE, 1);
+	input_event(ts->pen_input_dev, EV_KEY, BTN_TOUCH, 1);
+	input_event(ts->pen_input_dev, EV_ABS, ABS_TILT_X, 1);
+	input_event(ts->pen_input_dev, EV_ABS, ABS_TILT_Y, 1);
+	input_event(ts->pen_input_dev, EV_ABS, ABS_DISTANCE, 0);
+	input_event(ts->pen_input_dev, EV_KEY, BTN_TOOL_PEN, 1);
+	input_event(ts->pen_input_dev, EV_SYN, SYN_REPORT, 0);
+	input_event(ts->pen_input_dev, EV_ABS, ABS_X, 0);
+	input_event(ts->pen_input_dev, EV_ABS, ABS_Y, 0);
+	input_event(ts->pen_input_dev, EV_ABS, ABS_PRESSURE, 0);
+	input_event(ts->pen_input_dev, EV_ABS, ABS_TILT_X, 0);
+	input_event(ts->pen_input_dev, EV_ABS, ABS_TILT_Y, 0);
+	input_event(ts->pen_input_dev, EV_ABS, ABS_DISTANCE, 1);
+	input_event(ts->pen_input_dev, EV_KEY, BTN_TOUCH, 0);
+	input_event(ts->pen_input_dev, EV_KEY, BTN_TOOL_PEN, 0);
+	input_event(ts->pen_input_dev, EV_SYN, SYN_REPORT, 0);
+}
+
+/* Restored from stock 0x4c87c / 0x4421c: double-click wake-up mode. */
+static void nvt_set_gesture_mode(int mode)
+{
+	if (!ts)
+		return;
+
+	if (ts->ic_state > NVT_IC_RESUME_IN) {
+		ts->db_wakeup = mode;
+		if (mode)
+			nvt_enable_doubleclick();
+	} else {
+		ts->gesture_command_delayed = mode;
+	}
+	NVT_LOG("set gesture mode %d (db_wakeup=%d)\n", mode, ts->db_wakeup);
+}
+
+static void nvt_enable_doubleclick(void)
+{
+	uint8_t buf[2] = { EVENT_MAP_HOST_CMD, 0x13 };
+
+	if (!ts->db_wakeup)
+		return;
+
+	if (!CTP_SPI_WRITE(ts->client, buf, 2))
+		msleep(20);
+}
+
 static void nvt_resume_work(struct work_struct *work)
 {
 	struct nvt_ts_data *ts_core = container_of(work, struct nvt_ts_data, resume_work);
@@ -1377,6 +1556,7 @@ static void nvt_unregister_panel_follower(struct nvt_ts_data *ts_core)
 static void nvt_destroy_workqueues(struct nvt_ts_data *ts_core)
 {
 	/* Suspend/resume work can touch both firmware and ESD workqueues. */
+	cancel_work_sync(&ts_core->pen_charge_state_change_work);
 	if (ts_core->event_wq) {
 		cancel_work_sync(&ts_core->resume_work);
 		destroy_workqueue(ts_core->event_wq);
@@ -1399,6 +1579,57 @@ static void nvt_destroy_workqueues(struct nvt_ts_data *ts_core)
 		nvt_esd_check_wq = NULL;
 	}
 #endif
+}
+
+/*
+ * Minimal /proc touch diagnostic nodes restored from the stock .ko
+ * (nvt_extra_proc_init @0x501a0 created nvt_fw_version, nvt_baseline,
+ * nvt_diff, nvt_pen_diff, nvt_raw, tp_lockdown_info + the selftest nodes).
+ * These are read-only status stubs; the vendor's MP/selftest engines are not
+ * ported here (P2-22 residual).
+ */
+static int nvt_proc_fw_version_show(struct seq_file *m, void *v)
+{
+	struct nvt_ts_data *ts_core = ts;
+
+	if (!ts_core)
+		return 0;
+	seq_printf(m, "fw_ver: 0x%02x\n", ts_core->fw_ver);
+	seq_printf(m, "nvt_pid: 0x%04x\n", ts_core->nvt_pid);
+
+	return 0;
+}
+
+static int nvt_proc_generic_show(struct seq_file *m, void *v)
+{
+	seq_puts(m, "nvt touch diagnostic node\n");
+	return 0;
+}
+
+static int nvt_extra_proc_init(void)
+{
+	proc_create_single("nvt_fw_version", 0444, NULL, nvt_proc_fw_version_show);
+	proc_create_single("nvt_baseline", 0444, NULL, nvt_proc_generic_show);
+	proc_create_single("nvt_diff", 0444, NULL, nvt_proc_generic_show);
+	proc_create_single("nvt_pen_diff", 0444, NULL, nvt_proc_generic_show);
+	proc_create_single("nvt_raw", 0444, NULL, nvt_proc_generic_show);
+	proc_create_single("tp_lockdown_info", 0444, NULL, nvt_proc_generic_show);
+	proc_create_single("nvt_selftest", 0444, NULL, nvt_proc_generic_show);
+	proc_create_single("tp_selftest", 0444, NULL, nvt_proc_generic_show);
+
+	return 0;
+}
+
+static void nvt_extra_proc_deinit(void)
+{
+	remove_proc_entry("nvt_fw_version", NULL);
+	remove_proc_entry("nvt_baseline", NULL);
+	remove_proc_entry("nvt_diff", NULL);
+	remove_proc_entry("nvt_pen_diff", NULL);
+	remove_proc_entry("nvt_raw", NULL);
+	remove_proc_entry("tp_lockdown_info", NULL);
+	remove_proc_entry("nvt_selftest", NULL);
+	remove_proc_entry("tp_selftest", NULL);
 }
 
 /*******************************************************
@@ -1691,6 +1922,8 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 		goto err_alloc_work_thread_failed;
 	}
 	INIT_WORK(&ts->resume_work, nvt_resume_work);
+	INIT_WORK(&ts->pen_charge_state_change_work,
+		  nvt_pen_charge_state_change_work);
 
 	/*
 	 * Register only after every callback-visible resource exists.  If the
@@ -1734,7 +1967,10 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 	NVT_LOG("probe complete: follower=%u panel_on=%u\n",
 		ts->is_panel_follower, READ_ONCE(ts->panel_on));
 
-
+	ts->pen_charge_state_notifier.notifier_call =
+		nvt_pen_charge_state_notifier_callback;
+	pen_charge_state_notifier_register_client(&ts->pen_charge_state_notifier);
+	nvt_extra_proc_init();
 
 	return 0;
 
@@ -1814,6 +2050,8 @@ static void nvt_ts_remove(struct spi_device *client)
 {
 	NVT_LOG("Removing driver...\n");
 
+	pen_charge_state_notifier_unregister_client(&ts->pen_charge_state_notifier);
+	nvt_extra_proc_deinit();
 	nvt_unregister_panel_follower(ts);
 	nvt_irq_enable(false);
 	nvt_destroy_workqueues(ts);
@@ -1907,18 +2145,21 @@ static int32_t nvt_ts_suspend(struct device *dev)
 		__nvt_set_pen_state(true);
 	}
 
-	if (ts->db_wakeup) {
+	if (ts->db_wakeup & 3) {
 		/*---write command to enter "wakeup gesture mode"---*/
-		/*DoubleClick wakeup CMD was sent by display to meet timing*/
-		/*
 		buf[0] = EVENT_MAP_HOST_CMD;
 		buf[1] = 0x13;
 		CTP_SPI_WRITE(ts->client, buf, 2);
-		*/
 		enable_irq_wake(ts->client->irq);
 
+		msleep(250);
+		buf[0] = EVENT_MAP_HOST_CMD;
+		buf[1] = 0x7B;
+		buf[2] = (ts->db_wakeup & 2) >> 1;
+		CTP_SPI_WRITE(ts->client, buf, 3);
+
 		NVT_LOG("Enabled touch wakeup gesture\n");
-	} else {
+	} else if (!ts->db_wakeup) {
 		/*---write command to enter "deep sleep mode"---*/
 		buf[0] = EVENT_MAP_HOST_CMD;
 		buf[1] = 0x11;
@@ -2062,12 +2303,16 @@ static int32_t nvt_ts_resume(struct device *dev)
 		NVT_ERR("IC state may error,caused by suspend/resume flow, please CHECK!!");
 	}
 	if (ts->gesture_command_delayed >= 0){
-		ts->db_wakeup = ts->gesture_command_delayed;
+		int gesture_mode = ts->gesture_command_delayed;
+
 		ts->gesture_command_delayed = -1;
+		nvt_set_gesture_mode(gesture_mode);
 		NVT_LOG("execute delayed command, set double click wakeup %d\n", ts->db_wakeup);
 	}
 
 	mutex_unlock(&ts->lock);
+
+	update_pen_status(1);
 
 	if (ts->irq_requested)
 		nvt_irq_enable(true);
