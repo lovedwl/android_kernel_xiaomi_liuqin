@@ -563,8 +563,8 @@ static struct dma_buf *system_heap_allocate(struct dma_heap *heap,
 			goto free_non_secure_sg;
 	}
 
-	perms = msm_secure_get_vmid_perms(sys_heap->vmid);
 	vmid = get_secure_vmid(sys_heap->vmid);
+	perms = qcom_dma_heap_get_vmid_perms(vmid);
 	buffer->vmperm = mem_buf_vmperm_alloc_staticvm(table,
 				&vmid, &perms, 1);
 
