@@ -1362,6 +1362,11 @@ static void __cam_isp_ctx_send_sof_timestamp_frame_header(
 			request_id);
 }
 
+static void cam_isp_detect_framerate(struct cam_isp_context *ctx_isp,
+	uint32_t frame_interval);
+void cam_isp_GetFrameBatchsize(struct cam_isp_context *ctx_isp,
+	struct cam_packet *packet);
+
 static void __cam_isp_ctx_send_sof_timestamp(
 	struct cam_isp_context *ctx_isp, uint64_t request_id,
 	uint32_t sof_event_status)
@@ -1371,6 +1376,13 @@ static void __cam_isp_ctx_send_sof_timestamp(
 	if (ctx_isp->reported_frame_id == ctx_isp->frame_id) {
 		if (__cam_isp_ctx_recover_sof_timestamp(ctx_isp->base))
 			CAM_WARN(CAM_ISP, "Missed SOF. Unable to recover SOF timestamp.");
+	}
+	{
+		uint32_t frame_interval_para =
+			(uint32_t)(ctx_isp->frame_id - ctx_isp->reported_frame_id);
+
+		if (frame_interval_para >= 2)
+			cam_isp_detect_framerate(ctx_isp, frame_interval_para);
 	}
 	ctx_isp->reported_frame_id = ctx_isp->frame_id;
 
@@ -1405,6 +1417,77 @@ static void __cam_isp_ctx_send_sof_timestamp(
 end:
 	__cam_isp_ctx_send_sof_boot_timestamp(ctx_isp,
 		request_id, sof_event_status);
+}
+
+/*
+ * Xiaomi MI-CAM-PERF additions (stock camera.ko __cam_isp_ctx_send_sof_timestamp
+ * @0xdd484 calls cam_isp_detect_framerate @0xd812c; cam_isp_GetFrameBatchsize
+ * @0xd8274).  Minimal port using the added cam_isp_context fps_* fields.
+ */
+static void cam_isp_detect_framerate(struct cam_isp_context *ctx_isp,
+	uint32_t frame_interval)
+{
+	struct cam_context *ctx;
+
+	if (!ctx_isp || !ctx_isp->base || !frame_interval)
+		return;
+	ctx = ctx_isp->base;
+
+	if (ctx_isp->fps_last_link_hdl != (uint32_t)ctx->link_hdl ||
+	    ctx_isp->frame_id == 1) {
+		ctx_isp->fps_last_link_hdl = (uint32_t)ctx->link_hdl;
+		ctx_isp->fps_last_sof_ts = ctx_isp->sof_timestamp_val;
+		ctx_isp->fps_last_frame_id = ctx_isp->frame_id;
+		return;
+	}
+
+	if ((ctx_isp->frame_id % frame_interval) == 1) {
+		ctx_isp->fps_last_sof_ts = ctx_isp->sof_timestamp_val;
+	} else if ((ctx_isp->frame_id % frame_interval) == 0) {
+		uint64_t span = ctx_isp->sof_timestamp_val - ctx_isp->fps_last_sof_ts;
+		uint64_t frames = ctx_isp->frame_id - ctx_isp->fps_last_frame_id;
+
+		if (frames && span)
+			CAM_DBG(CAM_ISP,
+				"link hdl 0x%x frame number %lld Time Span(ms):%lld Frame rate(fps):%lld ctx %d",
+				ctx->link_hdl,
+				(long long)ctx_isp->frame_id,
+				(long long)(span / 1000000),
+				(long long)(frames * 1000 / (span / 1000000 + 1)),
+				ctx->ctx_id);
+	}
+}
+
+void cam_isp_GetFrameBatchsize(struct cam_isp_context *ctx_isp,
+	struct cam_packet *packet)
+{
+	uint8_t *v4;
+	uintptr_t cpu_addr = 0;
+	size_t len = 0;
+	uint32_t v7;
+	uint32_t *v9;
+	uint32_t v8 = 0;
+
+	if (!ctx_isp || !packet)
+		return;
+	v4 = (uint8_t *)packet + packet->cmd_buf_offset;
+	if (*(uint32_t *)(v4 + 124) != 12)
+		return;
+	if (cam_mem_get_cpu_buf(*(uint32_t *)(v4 + 104), &cpu_addr, &len))
+		return;
+	v7 = *(uint32_t *)(v4 + 56 + 60);
+	if (!v7)
+		return;
+	v9 = (uint32_t *)(cpu_addr + *(uint32_t *)(v4 + 56 + 52));
+	while ((uint8_t)*v9) {
+		uint32_t v10 = (((*v9 >> 8) + 3) & 0x1FFFFFC) + 4;
+
+		v8 += v10;
+		v9 = (uint32_t *)((uint8_t *)v9 + v10);
+		if (v8 >= v7)
+			return;
+	}
+	*(uint32_t *)((uint8_t *)ctx_isp + 540) = v9[65] + 1;
 }
 
 static void __cam_isp_ctx_handle_buf_done_fail_log(
@@ -4542,15 +4625,21 @@ static void *cam_isp_ctx_user_dump_stream_info(
 	void *dump_struct, uint8_t *addr_ptr)
 {
 	struct cam_context           *ctx = NULL;
+	struct cam_isp_context       *ctx_isp = NULL;
 	int32_t                      *addr;
 
 	ctx = (struct cam_context *)dump_struct;
+	ctx_isp = (struct cam_isp_context *)ctx->ctx_priv;
 
 	addr = (int32_t *)addr_ptr;
 
 	*addr++ = ctx->ctx_id;
 	*addr++ = ctx->dev_hdl;
 	*addr++ = ctx->link_hdl;
+	/* stock cam_isp_ctx_user_dump_stream_info @0xe982c: a2[3..5] */
+	*addr++ = ctx_isp ? (int32_t)ctx_isp->last_applied_req_id : -1;
+	*addr++ = ctx_isp ? (int32_t)ctx_isp->reported_req_id : -1;
+	*addr++ = ctx_isp ? (int32_t)ctx_isp->aeb_enabled : 0;
 
 	return addr;
 }

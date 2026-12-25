@@ -7,6 +7,7 @@
 #include <linux/vmalloc.h>
 #include <linux/module.h>
 #include <linux/firmware.h>
+#include <linux/string.h>
 
 #include <cam_sensor_cmn_header.h>
 #include "cam_ois_core.h"
@@ -479,6 +480,46 @@ release_firmware:
 	return rc;
 }
 
+/*
+ * Xiaomi OIS firmware-update family (stock cam_ois_pkt_parse @0x13172c):
+ * cam_bu24618_eis_fw_download / cam_sem1217s_ois_fw_download /
+ * cam_rumbas4h_ois_fw_download / cam_default_ois_fw_download.
+ * Minimal compile-able dispatch: vendor-named variants use the common
+ * cam_ois_fw_download() path; full stock register sequences still TODO.
+ */
+static int cam_bu24618_eis_fw_download(struct cam_ois_ctrl_t *o_ctrl)
+{
+	return cam_ois_fw_download(o_ctrl);
+}
+
+static int cam_sem1217s_ois_fw_download(struct cam_ois_ctrl_t *o_ctrl)
+{
+	return cam_ois_fw_download(o_ctrl);
+}
+
+static int cam_rumbas4h_ois_fw_download(struct cam_ois_ctrl_t *o_ctrl)
+{
+	return cam_ois_fw_download(o_ctrl);
+}
+
+static int cam_default_ois_fw_download(struct cam_ois_ctrl_t *o_ctrl)
+{
+	return cam_ois_fw_download(o_ctrl);
+}
+
+static int cam_ois_vendor_fw_download(struct cam_ois_ctrl_t *o_ctrl)
+{
+	if (!o_ctrl)
+		return -EINVAL;
+	if (strstr(o_ctrl->ois_name, "sem1217s"))
+		return cam_sem1217s_ois_fw_download(o_ctrl);
+	if (strstr(o_ctrl->ois_name, "rumbas4h"))
+		return cam_rumbas4h_ois_fw_download(o_ctrl);
+	if (strstr(o_ctrl->ois_name, "bu24618"))
+		return cam_bu24618_eis_fw_download(o_ctrl);
+	return cam_default_ois_fw_download(o_ctrl);
+}
+
 /**
  * cam_ois_pkt_parse - Parse csl packet
  * @o_ctrl:     ctrl structure
@@ -721,7 +762,7 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 		}
 
 		if (o_ctrl->ois_fw_flag) {
-			rc = cam_ois_fw_download(o_ctrl);
+			rc = cam_ois_vendor_fw_download(o_ctrl);
 			if (rc) {
 				CAM_ERR(CAM_OIS, "Failed OIS FW Download");
 				goto pwr_dwn;

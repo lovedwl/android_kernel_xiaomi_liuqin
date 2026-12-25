@@ -350,6 +350,9 @@ struct cam_isp_context {
 	bool                                  do_internal_recovery;
 	struct cam_isp_hw_comp_record        *vfe_bus_comp_grp;
 	struct cam_isp_hw_comp_record        *sfe_bus_comp_grp;
+	uint64_t                              fps_last_sof_ts;
+	uint64_t                              fps_last_frame_id;
+	uint32_t                              fps_last_link_hdl;
 };
 
 /**

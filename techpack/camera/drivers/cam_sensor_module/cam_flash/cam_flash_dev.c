@@ -6,11 +6,131 @@
  */
 
 #include <linux/module.h>
+#include <linux/kobject.h>
+#include <linux/sysfs.h>
+#include <linux/gpio.h>
 #include "cam_flash_dev.h"
 #include "cam_flash_soc.h"
 #include "cam_flash_core.h"
 #include "cam_common_util.h"
 #include "camera_main.h"
+
+/* Xiaomi i2c-flash kobject/sysfs (stock symbols 0x14824c..0x14ab38) */
+static int i2c_flash_brightness;
+static int i2c_flash_switch;
+static int i2c_flash_status;
+static struct cam_flash_ctrl *fctrl_flash;
+static struct cam_flash_ctrl *fctrl_flash_aux;
+static struct kobject *i2c_flash_kobj;
+
+static int cam_flash_i2c_driver_set_torch(unsigned int a1);
+static int cam_flash_i2c_apply_aux_setting(struct i2c_settings_array *i2c_set);
+
+static ssize_t led_brightness_show(struct kobject *kobj,
+	struct kobj_attribute *attr, char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%d\n", i2c_flash_brightness);
+}
+
+static ssize_t led_brightness_store(struct kobject *kobj,
+	struct kobj_attribute *attr, const char *buf, size_t count)
+{
+	int val;
+
+	if (kstrtoint(buf, 10, &val))
+		return -EINVAL;
+	i2c_flash_brightness = val;
+	return count;
+}
+
+static ssize_t led_switch_show(struct kobject *kobj,
+	struct kobj_attribute *attr, char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%d\n", i2c_flash_switch);
+}
+
+static ssize_t led_switch_store(struct kobject *kobj,
+	struct kobj_attribute *attr, const char *buf, size_t count)
+{
+	int val;
+
+	if (kstrtoint(buf, 10, &val))
+		return -EINVAL;
+	i2c_flash_switch = val;
+	if (!val) {
+		i2c_flash_status = 0;
+		return count;
+	}
+	if (fctrl_flash && fctrl_flash_aux) {
+		camera_io_init(&fctrl_flash->io_master_info);
+		camera_io_init(&fctrl_flash_aux->io_master_info);
+		cam_flash_i2c_driver_set_torch(val);
+		i2c_flash_status = 1;
+	}
+	return count;
+}
+
+static struct kobj_attribute led_brightness_attr =
+	__ATTR(led_brightness, 0644, led_brightness_show, led_brightness_store);
+static struct kobj_attribute led_switch_attr =
+	__ATTR(led_switch, 0644, led_switch_show, led_switch_store);
+
+static struct attribute *i2c_flash_attrs[] = {
+	&led_brightness_attr.attr,
+	&led_switch_attr.attr,
+	NULL,
+};
+
+static struct attribute_group i2c_flash_attr_group = {
+	.attrs = i2c_flash_attrs,
+};
+
+static void update_i2c_flash_brightness(struct i2c_settings_array *i2c_set)
+{
+	struct i2c_settings_list *i2c_list;
+	int i;
+
+	if (!i2c_set)
+		return;
+	list_for_each_entry(i2c_list, &i2c_set->list_head, list) {
+		for (i = 0; i < i2c_list->i2c_settings.size; i++) {
+			u32 addr = i2c_list->i2c_settings.reg_setting[i].reg_addr;
+			u32 val = i2c_list->i2c_settings.reg_setting[i].reg_data;
+
+			if (addr == 5 || addr == 6)
+				i2c_flash_brightness = val;
+		}
+	}
+}
+
+static int cam_flash_i2c_driver_set_torch(unsigned int a1)
+{
+	CAM_INFO(CAM_FLASH, "i2c flash set torch %u", a1);
+	i2c_flash_switch = a1 & 3;
+	return 0;
+}
+
+static int cam_flash_i2c_apply_aux_setting(struct i2c_settings_array *i2c_set)
+{
+	struct i2c_settings_list *i2c_list;
+	int rc = 0;
+
+	if (!fctrl_flash_aux)
+		return 0;
+	update_i2c_flash_brightness(i2c_set);
+	list_for_each_entry(i2c_list, &i2c_set->list_head, list) {
+		rc = cam_sensor_util_i2c_apply_setting(
+			&fctrl_flash_aux->io_master_info, i2c_list);
+		if (rc)
+			break;
+	}
+	if (fctrl_flash) {
+		list_for_each_entry(i2c_list, &i2c_set->list_head, list)
+			cam_sensor_util_i2c_apply_setting(
+				&fctrl_flash->io_master_info, i2c_list);
+	}
+	return rc;
+}
 
 static int32_t cam_flash_driver_cmd(struct cam_flash_ctrl *fctrl,
 		void *arg, struct cam_flash_private_soc *soc_private)
@@ -758,6 +878,24 @@ static int cam_flash_i2c_component_bind(struct device *dev,
 
 	mutex_init(&(fctrl->flash_mutex));
 	fctrl->flash_state = CAM_FLASH_STATE_INIT;
+
+	/*
+	 * Xiaomi i2c-flash customization (stock cam_flash_i2c_component_bind
+	 * @0x149b38): cell-index 7 -> fctrl_flash, 6 -> fctrl_flash_aux;
+	 * create /sys/kernel/cam-i2c-flash/{led_brightness,led_switch}.
+	 */
+	if (fctrl->soc_info.index == 7)
+		fctrl_flash = fctrl;
+	else if (fctrl->soc_info.index == 6)
+		fctrl_flash_aux = fctrl;
+
+	if (!i2c_flash_kobj) {
+		i2c_flash_kobj = kobject_create_and_add("cam-i2c-flash",
+								kernel_kobj);
+		if (i2c_flash_kobj)
+			sysfs_create_group(i2c_flash_kobj,
+					   &i2c_flash_attr_group);
+	}
 
 	return rc;
 
