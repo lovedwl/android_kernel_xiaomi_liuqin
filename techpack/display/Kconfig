@@ -36,11 +36,5 @@ config MSM_MMRM
 config MSM_SDE_ROTATOR
 	bool "SDE rotator"
 
-config HDCP_QSEECOM
-	bool "HDCP over qseecom"
-
-config MSM_EXT_DISPLAY
-	bool "MSM external display"
-
 config GKI_DISPLAY
 	bool "GKI display build"
