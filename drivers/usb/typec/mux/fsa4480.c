@@ -5,13 +5,21 @@
  */
 
 #include <linux/bits.h>
+#include <linux/atomic.h>
+#include <linux/delay.h>
 #include <linux/i2c.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/notifier.h>
+#include <linux/of.h>
 #include <linux/regmap.h>
+#include <linux/workqueue.h>
+#include <linux/usb/typec.h>
 #include <linux/usb/typec_dp.h>
 #include <linux/usb/typec_mux.h>
+#include <linux/usb/ucsi_glink.h>
+#include <linux/soc/qcom/fsa4480-i2c.h>
 
 #define FSA4480_DEVICE_ID	0x00
  #define FSA4480_DEVICE_ID_VENDOR_ID	GENMASK(7, 6)
@@ -65,6 +73,12 @@ struct fsa4480 {
 
 	u8 cur_enable;
 	bool swap_sbu_lanes;
+
+	/* Xiaomi vendor-compat state (fsa4480-i2c.ko blocking notifier chain). */
+	struct blocking_notifier_head notifier;
+	struct notifier_block ucsi_nb;
+	atomic_t usbc_mode;
+	struct work_struct usbc_analog_work;
 };
 
 static const struct regmap_config fsa4480_regmap_config = {
@@ -137,6 +151,175 @@ static int fsa4480_set(struct fsa4480 *fsa)
 
 	return 0;
 }
+
+/*
+ * Xiaomi vendor-compat API expected by the 5.10 audio machine driver
+ * (wcd-mbhc-v2.c wcd_mbhc_start/wcd_mbhc_usbc_ana_event_handler, waipio.c
+ * msm_usbc_swap_gnd_mic) and by techpack/display dp_aux.c.  The mainline
+ * fsa4480 mux driver only exposes typec switch/mux, so export the three
+ * stock entry points (fsa4480-i2c.ko 0x14e8/0x11a4/0x1360) here and feed
+ * the blocking notifier from the ucsi_glink connector-status notification.
+ */
+static void fsa4480_usbc_update_settings(struct fsa4480 *fsa, u32 switch_control,
+					 u32 switch_enable)
+{
+	u32 prev_control, prev_enable;
+
+	regmap_read(fsa->regmap, FSA4480_SWITCH_SELECT, &prev_control);
+	regmap_read(fsa->regmap, FSA4480_SWITCH_ENABLE, &prev_enable);
+	if (prev_control == switch_control && prev_enable == switch_enable)
+		return;
+
+	regmap_write(fsa->regmap, FSA4480_SWITCH_ENABLE, 0x80);
+	regmap_write(fsa->regmap, FSA4480_SWITCH_SELECT, switch_control);
+	/* FSA4480 chip hardware requirement */
+	usleep_range(50, 55);
+	regmap_write(fsa->regmap, FSA4480_SWITCH_ENABLE, switch_enable);
+	fsa->cur_enable = switch_enable;
+}
+
+static int fsa4480_validate_display_port_settings(struct fsa4480 *fsa)
+{
+	u32 switch_status = 0;
+
+	regmap_read(fsa->regmap, FSA4480_SWITCH_STATUS1, &switch_status);
+	if (switch_status != 0x23 && switch_status != 0x1C) {
+		pr_err("AUX SBU1/2 switch status is invalid = %u\n", switch_status);
+		return -EIO;
+	}
+	return 0;
+}
+
+int fsa4480_switch_event(struct device_node *node, enum fsa_function event)
+{
+	struct i2c_client *client;
+	struct fsa4480 *fsa;
+	int switch_control = 0;
+	int ret = 0;
+
+	client = of_find_i2c_device_by_node(node);
+	if (!client)
+		return -EINVAL;
+	fsa = i2c_get_clientdata(client);
+	if (!fsa || !fsa->regmap)
+		return -EINVAL;
+
+	mutex_lock(&fsa->lock);
+	switch (event) {
+	case FSA_MIC_GND_SWAP:
+		regmap_read(fsa->regmap, FSA4480_SWITCH_SELECT, &switch_control);
+		if ((switch_control & 0x07) == 0x07)
+			switch_control = 0x0;
+		else
+			switch_control = 0x7;
+		fsa4480_usbc_update_settings(fsa, switch_control, 0x9F);
+		ret = 1;
+		break;
+	case FSA_USBC_ORIENTATION_CC1:
+		fsa4480_usbc_update_settings(fsa, 0x18, 0xF8);
+		ret = fsa4480_validate_display_port_settings(fsa);
+		break;
+	case FSA_USBC_ORIENTATION_CC2:
+		fsa4480_usbc_update_settings(fsa, 0x78, 0xF8);
+		ret = fsa4480_validate_display_port_settings(fsa);
+		break;
+	case FSA_USBC_DISPLAYPORT_DISCONNECTED:
+		fsa4480_usbc_update_settings(fsa, 0x18, 0x98);
+		break;
+	default:
+		break;
+	}
+	mutex_unlock(&fsa->lock);
+
+	return ret;
+}
+EXPORT_SYMBOL(fsa4480_switch_event);
+
+static void fsa4480_usbc_analog_setup_switches(struct fsa4480 *fsa)
+{
+	int mode = atomic_read(&fsa->usbc_mode);
+
+	if (mode == TYPEC_ACCESSORY_AUDIO || mode == TYPEC_ACCESSORY_NONE) {
+		mutex_lock(&fsa->lock);
+		if (mode == TYPEC_ACCESSORY_AUDIO)
+			fsa4480_usbc_update_settings(fsa, 0x00, 0x9F);
+		else
+			fsa4480_usbc_update_settings(fsa, 0x18, 0x98);
+		mutex_unlock(&fsa->lock);
+		blocking_notifier_call_chain(&fsa->notifier, mode, NULL);
+	}
+}
+
+static void fsa4480_usbc_analog_work_fn(struct work_struct *work)
+{
+	struct fsa4480 *fsa = container_of(work, struct fsa4480, usbc_analog_work);
+
+	if (!fsa)
+		return;
+	fsa4480_usbc_analog_setup_switches(fsa);
+}
+
+static int fsa4480_usbc_event_changed(struct notifier_block *nb,
+				      unsigned long evt, void *ptr)
+{
+	struct fsa4480 *fsa = container_of(nb, struct fsa4480, ucsi_nb);
+	enum typec_accessory acc;
+
+	if (!fsa)
+		return -EINVAL;
+	acc = ((struct ucsi_glink_constat_info *)ptr)->acc;
+
+	if (acc != TYPEC_ACCESSORY_AUDIO && acc != TYPEC_ACCESSORY_NONE)
+		return 0;
+	if (atomic_read(&fsa->usbc_mode) == acc)
+		return 0;
+
+	atomic_set(&fsa->usbc_mode, acc);
+	queue_work(system_wq, &fsa->usbc_analog_work);
+	return 0;
+}
+
+int fsa4480_reg_notifier(struct notifier_block *nb, struct device_node *node)
+{
+	struct i2c_client *client;
+	struct fsa4480 *fsa;
+	int rc;
+
+	client = of_find_i2c_device_by_node(node);
+	if (!client)
+		return -EINVAL;
+	fsa = i2c_get_clientdata(client);
+	if (!fsa)
+		return -EINVAL;
+
+	rc = blocking_notifier_chain_register(&fsa->notifier, nb);
+	if (rc)
+		return rc;
+	if (atomic_read(&fsa->usbc_mode) == TYPEC_ACCESSORY_AUDIO)
+		fsa4480_usbc_analog_setup_switches(fsa);
+
+	return rc;
+}
+EXPORT_SYMBOL(fsa4480_reg_notifier);
+
+int fsa4480_unreg_notifier(struct notifier_block *nb, struct device_node *node)
+{
+	struct i2c_client *client;
+	struct fsa4480 *fsa;
+
+	client = of_find_i2c_device_by_node(node);
+	if (!client)
+		return -EINVAL;
+	fsa = i2c_get_clientdata(client);
+	if (!fsa)
+		return -EINVAL;
+
+	mutex_lock(&fsa->lock);
+	fsa4480_usbc_update_settings(fsa, 0x18, 0x98);
+	mutex_unlock(&fsa->lock);
+	return blocking_notifier_chain_unregister(&fsa->notifier, nb);
+}
+EXPORT_SYMBOL(fsa4480_unreg_notifier);
 
 static int fsa4480_switch_set(struct typec_switch_dev *sw,
 			      enum typec_orientation orientation)
@@ -311,6 +494,13 @@ static int fsa4480_probe(struct i2c_client *client)
 		return dev_err_probe(dev, PTR_ERR(fsa->mux), "failed to register typec mux\n");
 	}
 
+	BLOCKING_INIT_NOTIFIER_HEAD(&fsa->notifier);
+	INIT_WORK(&fsa->usbc_analog_work, fsa4480_usbc_analog_work_fn);
+	atomic_set(&fsa->usbc_mode, TYPEC_ACCESSORY_NONE);
+	fsa->ucsi_nb.notifier_call = fsa4480_usbc_event_changed;
+	fsa->ucsi_nb.priority = 0;
+	register_ucsi_glink_notifier(&fsa->ucsi_nb);
+
 	i2c_set_clientdata(client, fsa);
 	return 0;
 }
@@ -319,6 +509,8 @@ static void fsa4480_remove(struct i2c_client *client)
 {
 	struct fsa4480 *fsa = i2c_get_clientdata(client);
 
+	unregister_ucsi_glink_notifier(&fsa->ucsi_nb);
+	cancel_work_sync(&fsa->usbc_analog_work);
 	typec_mux_unregister(fsa->mux);
 	typec_switch_unregister(fsa->sw);
 }

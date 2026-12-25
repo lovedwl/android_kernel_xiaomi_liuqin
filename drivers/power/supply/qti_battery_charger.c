@@ -28,7 +28,7 @@
 #include <linux/kernel.h>
 #include <linux/notifier.h>
 
-ATOMIC_NOTIFIER_HEAD(pen_charge_state_notifier);
+void pen_charge_state_notifier_call(unsigned long val, void *data);
 static RAW_NOTIFIER_HEAD(hboost_notifier);
 #if defined(CONFIG_DRM_PANEL)
 static struct drm_panel *active_panel,*active_panel_sec;
@@ -359,7 +359,16 @@ enum xm_property_id {
 #if defined(CONFIG_MI_ENABLE_DP)
 	XM_PROP_HAS_DP,
 #endif
-	XM_PROP_MAX,
+	/* Xiaomi extra XM properties restored from stock .ko (decompiled prop index) */
+	XM_PROP_BLANK_STATUS = 40,
+	XM_PROP_SCREEN_CCTOG = 41,
+	XM_PROP_BATT_SN = 76,
+	XM_PROP_MAX_LIFE_VOL = 119,
+	XM_PROP_MAX_LIFE_TEMP = 120,
+	XM_PROP_OVER_VOL_DURATION = 121,
+	XM_PROP_ATEST = 189,
+	XM_PROP_LAST_NODE = 190,
+	XM_PROP_MAX = 256,
 };
 
 enum {
@@ -1267,25 +1276,13 @@ static void pen_charge_notifier_work(struct work_struct *work)
 	pen_charge_connect = !(!!pst->prop[XM_PROP_PEN_HALL3] & !!pst->prop[XM_PROP_PEN_HALL4]);
 
 	if(pen_charge_connect_last_time != pen_charge_connect) {
-		atomic_notifier_call_chain(&pen_charge_state_notifier, pen_charge_connect, NULL);
+		pen_charge_state_notifier_call(pen_charge_connect, NULL);
 	} else {
 	}
 	pen_charge_connect_last_time = pen_charge_connect;
 
 	return;
 }
-
-int pen_charge_state_notifier_register_client(struct notifier_block *nb)
-{
-	return atomic_notifier_chain_register(&pen_charge_state_notifier, nb);
-}
-EXPORT_SYMBOL(pen_charge_state_notifier_register_client);
-
-int pen_charge_state_notifier_unregister_client(struct notifier_block *nb)
-{
-	return atomic_notifier_chain_unregister(&pen_charge_state_notifier, nb);
-}
-EXPORT_SYMBOL(pen_charge_state_notifier_unregister_client);
 
 static void handle_notification(struct battery_chg_dev *bcdev, void *data,
 				size_t len)
@@ -6254,8 +6251,204 @@ static ssize_t sport_mode_show(const struct class *c,
 	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_SPORT_MODE]);
 }
 static CLASS_ATTR_RW(sport_mode);
+
+/*
+ * Xiaomi qcom-battery sysfs nodes restored from qti_battery_charger_main_m81.ko
+ * (decompiled: atest 0x16378/0x16448, batt_sn 0x10fe0, blank_status 0xddf4/0xdea4,
+ * last_node 0x16508, max_life_temp 0x11188, max_life_vol 0x110d8,
+ * over_vol_duration 0x11238, screen_cctog 0xdf78/0xe028).
+ */
+static ssize_t atest_show(const struct class *c,
+			  const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+							battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_ATEST);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_ATEST]);
+}
+
+static ssize_t atest_store(const struct class *c,
+			   const struct class_attribute *attr,
+			   const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+							battery_class);
+	int val, rc;
+
+	if (kstrtoint(buf, 10, &val))
+		return -EINVAL;
+	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
+			       XM_PROP_ATEST, val);
+	if (rc < 0)
+		return rc;
+	return count;
+}
+static CLASS_ATTR_RW(atest);
+
+static ssize_t batt_sn_show(const struct class *c,
+			    const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+							battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_BATT_SN);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_BATT_SN]);
+}
+static CLASS_ATTR_RO(batt_sn);
+
+static ssize_t blank_status_show(const struct class *c,
+				 const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+							battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_BLANK_STATUS);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_BLANK_STATUS]);
+}
+
+static ssize_t blank_status_store(const struct class *c,
+				  const struct class_attribute *attr,
+				  const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+							battery_class);
+	bool val;
+	int rc;
+
+	if (kstrtobool(buf, &val))
+		return -EINVAL;
+	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
+			       XM_PROP_BLANK_STATUS, val);
+	if (rc < 0)
+		return rc;
+	return count;
+}
+static CLASS_ATTR_RW(blank_status);
+
+static ssize_t last_node_show(const struct class *c,
+			      const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+							battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_LAST_NODE);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_LAST_NODE]);
+}
+static CLASS_ATTR_RO(last_node);
+
+static ssize_t max_life_temp_show(const struct class *c,
+				  const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+							battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_MAX_LIFE_TEMP);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_MAX_LIFE_TEMP]);
+}
+static CLASS_ATTR_RO(max_life_temp);
+
+static ssize_t max_life_vol_show(const struct class *c,
+				 const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+							battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_MAX_LIFE_VOL);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_MAX_LIFE_VOL]);
+}
+static CLASS_ATTR_RO(max_life_vol);
+
+static ssize_t over_vol_duration_show(const struct class *c,
+				      const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+							battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_OVER_VOL_DURATION);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_OVER_VOL_DURATION]);
+}
+static CLASS_ATTR_RO(over_vol_duration);
+
+static ssize_t screen_cctog_show(const struct class *c,
+				 const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+							battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_SCREEN_CCTOG);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_SCREEN_CCTOG]);
+}
+
+static ssize_t screen_cctog_store(const struct class *c,
+				  const struct class_attribute *attr,
+				  const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+							battery_class);
+	bool val;
+	int rc;
+
+	if (kstrtobool(buf, &val))
+		return -EINVAL;
+	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
+			       XM_PROP_SCREEN_CCTOG, val);
+	if (rc < 0)
+		return rc;
+	return count;
+}
+static CLASS_ATTR_RW(screen_cctog);
+
 static struct attribute *battery_class_attrs[] = {
 	&class_attr_soh.attr,
+	&class_attr_atest.attr,
+	&class_attr_batt_sn.attr,
+	&class_attr_blank_status.attr,
+	&class_attr_last_node.attr,
+	&class_attr_max_life_temp.attr,
+	&class_attr_max_life_vol.attr,
+	&class_attr_over_vol_duration.attr,
+	&class_attr_screen_cctog.attr,
 	&class_attr_resistance.attr,
 	&class_attr_moisture_detection_status.attr,
 	&class_attr_moisture_detection_en.attr,
