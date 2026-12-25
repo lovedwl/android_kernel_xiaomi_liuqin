@@ -10,6 +10,7 @@
 #include <linux/platform_device.h>
 #include <linux/slab.h>
 #include <linux/gpio.h>
+#include <linux/of_gpio.h>
 #include "cam_debug_util.h"
 #include "cam_res_mgr_api.h"
 #include "cam_res_mgr_private.h"
@@ -797,9 +798,17 @@ static int cam_res_mgr_parse_dt_shared_pinctrl_gpio(
 	struct device_node *of_node = NULL;
 	struct cam_res_mgr_dt *dt = &cam_res->dt;
 
+	bool use_gpio_phandles = false;
+
 	of_node = dev->of_node;
-	dt->num_shared_pctrl_gpio = of_property_count_u32_elems(of_node,
-		"gpios-shared-pinctrl");
+	dt->num_shared_pctrl_gpio = of_count_phandle_with_args(of_node,
+		"shared-pctrl-gpios", "#gpio-cells");
+	if (dt->num_shared_pctrl_gpio > 0) {
+		use_gpio_phandles = true;
+	} else {
+		dt->num_shared_pctrl_gpio = of_property_count_u32_elems(of_node,
+			"gpios-shared-pinctrl");
+	}
 
 	if (dt->num_shared_pctrl_gpio <= 0) {
 		CAM_DBG(CAM_RES,
@@ -828,11 +837,25 @@ static int cam_res_mgr_parse_dt_shared_pinctrl_gpio(
 	CAM_INFO(CAM_RES,
 		"number of pctrl_gpio: %d", dt->num_shared_pctrl_gpio);
 
-	rc = of_property_read_u32_array(of_node, "gpios-shared-pinctrl",
-		dt->shared_pctrl_gpio, dt->num_shared_pctrl_gpio);
-	if (rc) {
-		CAM_ERR(CAM_RES, "Get shared pinctrl gpio array failed.");
-		return -EINVAL;
+	if (use_gpio_phandles) {
+		for (i = 0; i < dt->num_shared_pctrl_gpio; i++) {
+			int gpio = of_get_named_gpio(of_node,
+				"shared-pctrl-gpios", i);
+			if (gpio < 0) {
+				CAM_ERR(CAM_RES,
+					"Get shared-pctrl-gpios[%d] failed: %d",
+					i, gpio);
+				return gpio;
+			}
+			dt->shared_pctrl_gpio[i] = gpio;
+		}
+	} else {
+		rc = of_property_read_u32_array(of_node, "gpios-shared-pinctrl",
+			dt->shared_pctrl_gpio, dt->num_shared_pctrl_gpio);
+		if (rc) {
+			CAM_ERR(CAM_RES, "Get shared pinctrl gpio array failed.");
+			return -EINVAL;
+		}
 	}
 
 	for (i = 0; i < pinctrl_name_nodes; i++) {
