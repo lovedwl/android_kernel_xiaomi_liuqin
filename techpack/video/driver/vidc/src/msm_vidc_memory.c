@@ -232,13 +232,12 @@ int msm_vidc_memory_map(struct msm_vidc_core *core, struct msm_vidc_map *map)
 		goto error_attach;
 	}
 
-	if (!map->skip_delayed_unmap) {
-		/*
-		 * Get the scatterlist for the given attachment
-		 * Mapping of sg is taken care by map attachment
-		 */
-		attach->dma_map_attrs |= DMA_ATTR_DELAYED_UNMAP;
-	}
+	/*
+	 * 6.12 port: mainline has no CONFIG_QCOM_LAZY_MAPPING, so
+	 * qcom_sg_map_dma_buf()'s DMA_ATTR_DELAYED_UNMAP branch calls the
+	 * msm_dma_map_sg_attrs() !CONFIG stub (-EINVAL) and every map fails.
+	 * Use the plain dma_map_sgtable() path instead, like adsprpc does.
+	 */
 
 	/*
 	 * We do not need dma_map function to perform cache operations
@@ -258,7 +257,8 @@ int msm_vidc_memory_map(struct msm_vidc_core *core, struct msm_vidc_map *map)
 #endif
 	if (IS_ERR_OR_NULL(table)) {
 		rc = PTR_ERR(table) ? PTR_ERR(table) : -ENOMEM;
-		d_vpr_e("Failed to map table\n");
+		d_vpr_e("Failed to map table rc=%d cb=%s dev=%s\n",
+			rc, cb->name, dev_name(cb->dev));
 		goto error_table;
 	}
 	if (!table->sgl) {

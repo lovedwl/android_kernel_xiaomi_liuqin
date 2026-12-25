@@ -17,6 +17,7 @@
 #include "msm_vidc_buffer.h"
 #include "msm_vidc_debug.h"
 #include "msm_vidc_platform.h"
+#include <linux/pm_runtime.h>
 
 #define VIDEO_ARCH_LX 1
 
@@ -281,97 +282,54 @@ static int __prepare_enable_clock_iris2(struct msm_vidc_core *core,
 static int __disable_regulator_iris2(struct msm_vidc_core *core,
 		const char *reg_name)
 {
-	int rc = 0;
-	struct regulator_info *rinfo;
-	bool found;
+	int rc;
 
 	if (!core || !reg_name) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
 
-	found = false;
-	venus_hfi_for_each_regulator(core, rinfo) {
-		if (!rinfo->regulator) {
-			d_vpr_e("%s: invalid regulator %s\n",
-				__func__, rinfo->name);
-			return -EINVAL;
-		}
-		if (strcmp(rinfo->name, reg_name))
-			continue;
-		found = true;
-
-		rc = __acquire_regulator(core, rinfo);
-		if (rc) {
-			d_vpr_e("%s: failed to acquire %s, rc = %d\n",
-				__func__, rinfo->name, rc);
-			/* Bring attention to this issue */
-			WARN_ON(true);
-			return rc;
-		}
-		core->handoff_done = false;
-
-		rc = regulator_disable(rinfo->regulator);
-		if (rc) {
-			d_vpr_e("%s: failed to disable %s, rc = %d\n",
-				__func__, rinfo->name, rc);
-			return rc;
-		}
-		d_vpr_h("%s: disabled regulator %s\n", __func__, rinfo->name);
-		break;
-	}
-	if (!found) {
-		d_vpr_e("%s: regulator %s not found\n", __func__, reg_name);
+	if (strcmp(reg_name, "vcodec") && strcmp(reg_name, "iris-ctl")) {
+		d_vpr_e("%s: unknown regulator %s\n", __func__, reg_name);
 		return -EINVAL;
 	}
 
-	return rc;
+	rc = pm_runtime_put_sync(&core->pdev->dev);
+	if (rc < 0) {
+		d_vpr_e("%s: failed to disable %s, rc = %d\n",
+			__func__, reg_name, rc);
+		return rc;
+	}
+	d_vpr_h("%s: disabled power domain for %s\n", __func__, reg_name);
+
+	return 0;
 }
 
 static int __enable_regulator_iris2(struct msm_vidc_core *core,
 		const char *reg_name)
 {
-	int rc = 0;
-	struct regulator_info *rinfo;
-	bool found;
+	int rc;
 
 	if (!core || !reg_name) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
 
-	found = false;
-	venus_hfi_for_each_regulator(core, rinfo) {
-		if (!rinfo->regulator) {
-			d_vpr_e("%s: invalid regulator %s\n",
-				__func__, rinfo->name);
-			return -EINVAL;
-		}
-		if (strcmp(rinfo->name, reg_name))
-			continue;
-		found = true;
-
-		rc = regulator_enable(rinfo->regulator);
-		if (rc) {
-			d_vpr_e("%s: failed to enable %s, rc = %d\n",
-				__func__, rinfo->name, rc);
-			return rc;
-		}
-		if (!regulator_is_enabled(rinfo->regulator)) {
-			d_vpr_e("%s: regulator %s not enabled\n",
-				__func__, rinfo->name);
-			regulator_disable(rinfo->regulator);
-			return -EINVAL;
-		}
-		d_vpr_h("%s: enabled regulator %s\n", __func__, rinfo->name);
-		break;
-	}
-	if (!found) {
-		d_vpr_e("%s: regulator %s not found\n", __func__, reg_name);
+	if (strcmp(reg_name, "vcodec") && strcmp(reg_name, "iris-ctl")) {
+		d_vpr_e("%s: unknown regulator %s\n", __func__, reg_name);
 		return -EINVAL;
 	}
 
-	return rc;
+	rc = pm_runtime_get_sync(&core->pdev->dev);
+	if (rc < 0) {
+		d_vpr_e("%s: failed to enable %s, rc = %d\n",
+			__func__, reg_name, rc);
+		pm_runtime_put_noidle(&core->pdev->dev);
+		return rc;
+	}
+	d_vpr_h("%s: enabled power domain for %s\n", __func__, reg_name);
+
+	return 0;
 }
 
 static int __interrupt_init_iris2(struct msm_vidc_core *vidc_core)
