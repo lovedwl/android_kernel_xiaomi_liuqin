@@ -656,8 +656,8 @@
 				qcom,cdc-micbias3-mv = <0xabe>;
 				qcom,cdc-micbias4-mv = <0xabe>;
 				qcom,cdc-vdd-mic-bias-current = <0x7530>;
-				/* BOB is 3.0 V + 32 mV steps; allow headroom up to 3.96 V for L7C (cam_vaf). */
-				qcom,cdc-vdd-mic-bias-voltage = <3320000 3960000>;
+				/* Stock: fixed 3296000 uV for the WCD938x mic-bias vote. */
+				qcom,cdc-vdd-mic-bias-voltage = <3296000 3296000>;
 				cdc-vdd-mic-bias-supply = <&pm8350c_bob>;
 				qcom,cdc-vdd-buck-current = <0x9eb10>;
 				qcom,cdc-vdd-buck-voltage = <0x1b7740 0x1b7740>;
@@ -789,11 +789,12 @@
 			qcom,msm-mbhc-gnd-swh = <0>;
 			qcom,msm-mbhc-hphl-swh = <0>;
 			/*
-			 * No USB-C analog-headset path on this tablet and no
-			 * vendor FSA4480 AATC driver: keep MBHC from requiring
-			 * fsa4480-i2c-handle via CONFIG_QCOM_FSA4480_I2C.
+			 * Stock: qcom,msm-mbhc-usbc-audio-supported = <1>.
+			 * Enables the WCD938x MBHC USB-C analog (AATC) path;
+			 * depends on the vendor fsa4480-i2c API / notifier
+			 * (CONFIG_QCOM_FSA4480_I2C, handled by B8).
 			 */
-			qcom,msm-mbhc-usbc-audio-supported = <0>;
+			qcom,msm-mbhc-usbc-audio-supported = <1>;
 			qcom,mi2s-clk-attribute = <1 1 1 1 1 1>;
 			qcom,tdm-clk-attribute = <1 1 1 1 1 1>;
 			qcom,tdm-max-slots = <8>;

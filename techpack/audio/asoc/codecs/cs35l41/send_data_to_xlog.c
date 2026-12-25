@@ -15,7 +15,6 @@ void send_DC_data_to_xlog(int dc_current_cnt, char *reason)
 	} else {
 		pr_info("%s: success", __func__);
 	}
-	j;lkj;:w
 
 }
 
