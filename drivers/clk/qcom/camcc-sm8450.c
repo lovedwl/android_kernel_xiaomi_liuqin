@@ -1467,19 +1467,21 @@ static const struct freq_tbl ftbl_cam_cc_slow_ahb_clk_src[] = {
 	{ }
 };
 
+static struct clk_init_data cam_cc_slow_ahb_clk_src_init = {
+	.name = "cam_cc_slow_ahb_clk_src",
+	.parent_data = cam_cc_parent_data_0,
+	.num_parents = ARRAY_SIZE(cam_cc_parent_data_0),
+	.flags = CLK_SET_RATE_PARENT,
+	.ops = &clk_rcg2_ops,
+};
+
 static struct clk_rcg2 cam_cc_slow_ahb_clk_src = {
 	.cmd_rcgr = 0x10034,
 	.mnd_width = 8,
 	.hid_width = 5,
 	.parent_map = cam_cc_parent_map_0,
 	.freq_tbl = ftbl_cam_cc_slow_ahb_clk_src,
-	.clkr.hw.init = &(const struct clk_init_data) {
-		.name = "cam_cc_slow_ahb_clk_src",
-		.parent_data = cam_cc_parent_data_0,
-		.num_parents = ARRAY_SIZE(cam_cc_parent_data_0),
-		.flags = CLK_SET_RATE_PARENT,
-		.ops = &clk_rcg2_ops,
-	},
+	.clkr.hw.init = &cam_cc_slow_ahb_clk_src_init,
 };
 
 static const struct freq_tbl ftbl_cam_cc_xo_clk_src[] = {
@@ -3061,6 +3063,62 @@ static struct gdsc sm8475_ife_0_gdsc = {
 	.pwrsts = PWRSTS_OFF_ON,
 };
 
+static struct gdsc sm8475_bps_gdsc = {
+	.gdscr = 0x10004,
+	.pd = { .name = "bps_gdsc" },
+	.flags = HW_CTRL | RETAIN_FF_ENABLE,
+	.parent = &sm8475_titan_top_gdsc.pd,
+	.pwrsts = PWRSTS_OFF_ON,
+};
+
+static struct gdsc sm8475_ipe_0_gdsc = {
+	.gdscr = 0x10078,
+	.pd = { .name = "ipe_0_gdsc" },
+	.flags = HW_CTRL | RETAIN_FF_ENABLE,
+	.parent = &sm8475_titan_top_gdsc.pd,
+	.pwrsts = PWRSTS_OFF_ON,
+};
+
+static struct gdsc sm8475_sbi_gdsc = {
+	.gdscr = 0x100d0,
+	.pd = { .name = "sbi_gdsc" },
+	.flags = RETAIN_FF_ENABLE,
+	.parent = &sm8475_titan_top_gdsc.pd,
+	.pwrsts = PWRSTS_OFF_ON,
+};
+
+static struct gdsc sm8475_ife_1_gdsc = {
+	.gdscr = 0x12004,
+	.pd = { .name = "ife_1_gdsc" },
+	.flags = RETAIN_FF_ENABLE,
+	.parent = &sm8475_titan_top_gdsc.pd,
+	.pwrsts = PWRSTS_OFF_ON,
+};
+
+static struct gdsc sm8475_ife_2_gdsc = {
+	.gdscr = 0x12050,
+	.pd = { .name = "ife_2_gdsc" },
+	.flags = RETAIN_FF_ENABLE,
+	.parent = &sm8475_titan_top_gdsc.pd,
+	.pwrsts = PWRSTS_OFF_ON,
+};
+
+static struct gdsc sm8475_sfe_0_gdsc = {
+	.gdscr = 0x13050,
+	.pd = { .name = "sfe_0_gdsc" },
+	.flags = RETAIN_FF_ENABLE,
+	.parent = &sm8475_titan_top_gdsc.pd,
+	.pwrsts = PWRSTS_OFF_ON,
+};
+
+static struct gdsc sm8475_sfe_1_gdsc = {
+	.gdscr = 0x13098,
+	.pd = { .name = "sfe_1_gdsc" },
+	.flags = RETAIN_FF_ENABLE,
+	.parent = &sm8475_titan_top_gdsc.pd,
+	.pwrsts = PWRSTS_OFF_ON,
+};
+
 static struct gdsc *cam_cc_sm8450_gdscs[] = {
 	[BPS_GDSC] = &bps_gdsc,
 	[IPE_0_GDSC] = &ipe_0_gdsc,
@@ -3073,11 +3131,30 @@ static struct gdsc *cam_cc_sm8450_gdscs[] = {
 	[TITAN_TOP_GDSC] = &titan_top_gdsc,
 };
 
+static void cam_cc_sm8450_clk_regs_configure(struct device *dev,
+					     struct regmap *regmap)
+{
+	u32 gdscr = 0;
+
+	if (of_device_is_compatible(dev->of_node, "qcom,sm8475-camcc")) {
+		/* Match downstream: preserve firmware's IFE0 transition delays. */
+		regmap_read(regmap, sm8475_ife_0_gdsc.gdscr, &gdscr);
+		dev_dbg(dev, "IFE0 firmware GDSCR=%#x\n", gdscr);
+		sm8475_ife_0_gdsc.en_rest_wait_val = (gdscr >> 20) & 0xf;
+		sm8475_ife_0_gdsc.en_few_wait_val = (gdscr >> 16) & 0xf;
+		sm8475_ife_0_gdsc.clk_dis_wait_val = (gdscr >> 12) & 0xf;
+	}
+
+	/* Keep CAM_CC_GDSC_CLK enabled before registering GDSCs. */
+	qcom_branch_set_clk_en(regmap, 0x1320c);
+}
+
 static const struct qcom_cc_driver_data cam_cc_sm8450_driver_data = {
 	.alpha_plls = cam_cc_sm8450_plls,
 	.num_alpha_plls = ARRAY_SIZE(cam_cc_sm8450_plls),
 	.clk_cbcrs = cam_cc_sm8450_critical_cbcrs,
 	.num_clk_cbcrs = ARRAY_SIZE(cam_cc_sm8450_critical_cbcrs),
+	.clk_regs_configure = cam_cc_sm8450_clk_regs_configure,
 };
 
 static const struct qcom_cc_desc cam_cc_sm8450_desc = {
@@ -3102,43 +3179,51 @@ MODULE_DEVICE_TABLE(of, cam_cc_sm8450_match_table);
 static int cam_cc_sm8450_probe(struct platform_device *pdev)
 {
 	if (of_device_is_compatible(pdev->dev.of_node, "qcom,sm8475-camcc")) {
-		/*
-		 * SM8475: park the camera RCGs on XO while disabled
-		 * (clk_rcg2_shared_ops, as camcc-sm8550 does) so the Titan
-		 * top GDSC does not hang the SoC on collapse, and enable HW
-		 * clock control on them (both tested on liuqin).
-		 */
-		cam_cc_camnoc_axi_clk_src_init.ops = &clk_rcg2_shared_ops;
-		cam_cc_cci_0_clk_src_init.ops = &clk_rcg2_shared_ops;
-		cam_cc_cci_1_clk_src_init.ops = &clk_rcg2_shared_ops;
-		cam_cc_cphy_rx_clk_src_init.ops = &clk_rcg2_shared_ops;
-		cam_cc_csi3phytimer_clk_src_init.ops = &clk_rcg2_shared_ops;
-		cam_cc_csid_clk_src_init.ops = &clk_rcg2_shared_ops;
-		cam_cc_fast_ahb_clk_src_init.ops = &clk_rcg2_shared_ops;
-		cam_cc_ife_0_clk_src_init.ops = &clk_rcg2_shared_ops;
-		cam_cc_mclk2_clk_src_init.ops = &clk_rcg2_shared_ops;
+		size_t i;
 
-		cam_cc_camnoc_axi_clk_src.hw_clk_ctrl = true;
-		cam_cc_cci_0_clk_src.hw_clk_ctrl = true;
-		cam_cc_cci_1_clk_src.hw_clk_ctrl = true;
-		cam_cc_cphy_rx_clk_src.hw_clk_ctrl = true;
-		cam_cc_csi3phytimer_clk_src.hw_clk_ctrl = true;
-		cam_cc_csid_clk_src.hw_clk_ctrl = true;
-		cam_cc_fast_ahb_clk_src.hw_clk_ctrl = true;
-		cam_cc_ife_0_clk_src.hw_clk_ctrl = true;
-		cam_cc_mclk2_clk_src.hw_clk_ctrl = true;
+		/*
+		 * SM8475: park all PLL-backed camera RCGs on XO while disabled
+		 * (clk_rcg2_shared_ops, matching downstream camcc-waipio.c and
+		 * camcc-sm8550.c) so the Titan top GDSC never hangs on collapse
+		 * or re-enable after any block (CPAS/ICP/IFE/SFE/CCI) powers
+		 * down, and enable HW clock control on them.
+		 */
+		for (i = 0; i < cam_cc_sm8450_desc.num_clks; i++) {
+			struct clk_regmap *clkr = cam_cc_sm8450_desc.clks[i];
+			struct clk_rcg2 *rcg;
+			struct clk_init_data *init;
+
+			if (!clkr || !clkr->hw.init ||
+			    clkr->hw.init->ops != &clk_rcg2_ops)
+				continue;
+			if (!strcmp(clkr->hw.init->name, "cam_cc_sleep_clk_src") ||
+			    !strcmp(clkr->hw.init->name, "cam_cc_xo_clk_src"))
+				continue;
+
+			rcg = to_clk_rcg2(&clkr->hw);
+			init = devm_kmemdup(&pdev->dev, clkr->hw.init,
+					    sizeof(*init), GFP_KERNEL);
+			if (!init)
+				return -ENOMEM;
+			init->ops = &clk_rcg2_shared_ops;
+			clkr->hw.init = init;
+			rcg->hw_clk_ctrl = true;
+		}
 
 		/*
 		 * Use the SM8475 IFE_0 and TITAN_TOP GDSC descriptions
 		 * (PWR_ON polling + RETAIN_FF); SM8450 keeps CFG_GDSCR.
 		 * Re-parent the other TITAN_TOP children as well.
 		 */
+		cam_cc_sm8450_gdscs[BPS_GDSC] = &sm8475_bps_gdsc;
+		cam_cc_sm8450_gdscs[IPE_0_GDSC] = &sm8475_ipe_0_gdsc;
+		cam_cc_sm8450_gdscs[SBI_GDSC] = &sm8475_sbi_gdsc;
 		cam_cc_sm8450_gdscs[IFE_0_GDSC] = &sm8475_ife_0_gdsc;
+		cam_cc_sm8450_gdscs[IFE_1_GDSC] = &sm8475_ife_1_gdsc;
+		cam_cc_sm8450_gdscs[IFE_2_GDSC] = &sm8475_ife_2_gdsc;
+		cam_cc_sm8450_gdscs[SFE_0_GDSC] = &sm8475_sfe_0_gdsc;
+		cam_cc_sm8450_gdscs[SFE_1_GDSC] = &sm8475_sfe_1_gdsc;
 		cam_cc_sm8450_gdscs[TITAN_TOP_GDSC] = &sm8475_titan_top_gdsc;
-		ife_1_gdsc.parent = &sm8475_titan_top_gdsc.pd;
-		ife_2_gdsc.parent = &sm8475_titan_top_gdsc.pd;
-		sfe_0_gdsc.parent = &sm8475_titan_top_gdsc.pd;
-		sfe_1_gdsc.parent = &sm8475_titan_top_gdsc.pd;
 
 		cam_cc_pll0.regs = clk_alpha_pll_regs[CLK_ALPHA_PLL_TYPE_LUCID_OLE];
 		cam_cc_pll0_out_even.regs = clk_alpha_pll_regs[CLK_ALPHA_PLL_TYPE_LUCID_OLE];
@@ -3177,25 +3262,15 @@ static int cam_cc_sm8450_probe(struct platform_device *pdev)
 		cam_cc_pll8_out_even.regs = clk_alpha_pll_regs[CLK_ALPHA_PLL_TYPE_LUCID_OLE];
 		cam_cc_pll8_out_even.clkr.hw.init = &sm8475_cam_cc_pll8_out_even_init;
 
-		clk_lucid_ole_pll_configure(&cam_cc_pll0, regmap, &sm8475_cam_cc_pll0_config);
-		clk_lucid_ole_pll_configure(&cam_cc_pll1, regmap, &sm8475_cam_cc_pll1_config);
-		clk_rivian_evo_pll_configure(&cam_cc_pll2, regmap, &sm8475_cam_cc_pll2_config);
-		clk_lucid_ole_pll_configure(&cam_cc_pll3, regmap, &sm8475_cam_cc_pll3_config);
-		clk_lucid_ole_pll_configure(&cam_cc_pll4, regmap, &sm8475_cam_cc_pll4_config);
-		clk_lucid_ole_pll_configure(&cam_cc_pll5, regmap, &sm8475_cam_cc_pll5_config);
-		clk_lucid_ole_pll_configure(&cam_cc_pll6, regmap, &sm8475_cam_cc_pll6_config);
-		clk_lucid_ole_pll_configure(&cam_cc_pll7, regmap, &sm8475_cam_cc_pll7_config);
-		clk_lucid_ole_pll_configure(&cam_cc_pll8, regmap, &sm8475_cam_cc_pll8_config);
-	} else {
-		clk_lucid_evo_pll_configure(&cam_cc_pll0, regmap, &cam_cc_pll0_config);
-		clk_lucid_evo_pll_configure(&cam_cc_pll1, regmap, &cam_cc_pll1_config);
-		clk_rivian_evo_pll_configure(&cam_cc_pll2, regmap, &cam_cc_pll2_config);
-		clk_lucid_evo_pll_configure(&cam_cc_pll3, regmap, &cam_cc_pll3_config);
-		clk_lucid_evo_pll_configure(&cam_cc_pll4, regmap, &cam_cc_pll4_config);
-		clk_lucid_evo_pll_configure(&cam_cc_pll5, regmap, &cam_cc_pll5_config);
-		clk_lucid_evo_pll_configure(&cam_cc_pll6, regmap, &cam_cc_pll6_config);
-		clk_lucid_evo_pll_configure(&cam_cc_pll7, regmap, &cam_cc_pll7_config);
-		clk_lucid_evo_pll_configure(&cam_cc_pll8, regmap, &cam_cc_pll8_config);
+		cam_cc_pll0.config = &sm8475_cam_cc_pll0_config;
+		cam_cc_pll1.config = &sm8475_cam_cc_pll1_config;
+		cam_cc_pll2.config = &sm8475_cam_cc_pll2_config;
+		cam_cc_pll3.config = &sm8475_cam_cc_pll3_config;
+		cam_cc_pll4.config = &sm8475_cam_cc_pll4_config;
+		cam_cc_pll5.config = &sm8475_cam_cc_pll5_config;
+		cam_cc_pll6.config = &sm8475_cam_cc_pll6_config;
+		cam_cc_pll7.config = &sm8475_cam_cc_pll7_config;
+		cam_cc_pll8.config = &sm8475_cam_cc_pll8_config;
 	}
 
 	return qcom_cc_probe(pdev, &cam_cc_sm8450_desc);
