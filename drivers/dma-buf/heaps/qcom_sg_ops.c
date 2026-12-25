@@ -125,11 +125,13 @@ static struct sg_table *qcom_sg_map_dma_buf(struct dma_buf_attachment *attachmen
 	if (buffer->uncached || !mem_buf_vmperm_can_cmo(vmperm))
 		attrs |= DMA_ATTR_SKIP_CPU_SYNC;
 
-	if (attrs & DMA_ATTR_DELAYED_UNMAP)
+	if (IS_ENABLED(CONFIG_QCOM_LAZY_MAPPING) &&
+	    (attrs & DMA_ATTR_DELAYED_UNMAP))
 		ret = msm_dma_map_sgtable(attachment->dev, table, direction,
 					  attachment->dmabuf, attrs);
 	else
-		ret = dma_map_sgtable(attachment->dev, table, direction, attrs);
+		ret = dma_map_sgtable(attachment->dev, table, direction,
+				      attrs & ~DMA_ATTR_DELAYED_UNMAP);
 
 	if (ret) {
 		table = ERR_PTR(-ENOMEM);
@@ -165,11 +167,13 @@ static void qcom_sg_unmap_dma_buf(struct dma_buf_attachment *attachment,
 		attrs |= DMA_ATTR_SKIP_CPU_SYNC;
 
 	a->mapped = false;
-	if (attrs & DMA_ATTR_DELAYED_UNMAP)
+	if (IS_ENABLED(CONFIG_QCOM_LAZY_MAPPING) &&
+	    (attrs & DMA_ATTR_DELAYED_UNMAP))
 		msm_dma_unmap_sgtable(attachment->dev, table, direction,
 				      attachment->dmabuf, attrs);
 	else
-		dma_unmap_sgtable(attachment->dev, table, direction, attrs);
+		dma_unmap_sgtable(attachment->dev, table, direction,
+				  attrs & ~DMA_ATTR_DELAYED_UNMAP);
 	mem_buf_vmperm_unpin(vmperm);
 	mutex_unlock(&buffer->lock);
 }
