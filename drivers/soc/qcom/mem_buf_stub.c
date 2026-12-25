@@ -12,6 +12,7 @@
  * RWX rights, and lending/sharing/retrieving to another VM is unsupported.
  */
 #include <linux/dma-buf.h>
+#include <linux/firmware/qcom/qcom_scm.h>
 #include <linux/mem-buf.h>
 #include <linux/mem-buf-exporter.h>
 #include <linux/module.h>
@@ -254,9 +255,125 @@ int mem_buf_dma_buf_copy_vmperm(struct dma_buf *dmabuf, int **vmids,
 }
 EXPORT_SYMBOL(mem_buf_dma_buf_copy_vmperm);
 
+/*
+ * 6.12 port: implements the msm_vidc_memory_alloc() secure bitstream BIN
+ * use case (vmids={VMID_CP_BITSTREAM}, perms={PERM_READ|PERM_WRITE}).
+ * There is no Gunyah here, so do the ownership transfer with
+ * qcom_scm_assign_mem() (hyp assign) over the vmperm's *original*
+ * scatterlist entries (sgt->orig_nents -- never the dma-merged
+ * sgt->nents).  On a partial failure, assign the already-done segments
+ * back to HLOS.
+ */
+static int mem_buf_lend_hyp_assign(struct sg_table *sgt,
+				   struct mem_buf_lend_kernel_arg *arg)
+{
+	struct qcom_scm_vmperm *newvm;
+	struct scatterlist *sg;
+	u64 src_bits, dst_bits = 0, cur;
+	int i, j, ret = 0, assigned = 0;
+
+	if (!sgt || !sgt->sgl || !sgt->orig_nents || !arg ||
+	    !arg->nr_acl_entries || !arg->vmids || !arg->perms)
+		return -EINVAL;
+
+	newvm = kcalloc(arg->nr_acl_entries, sizeof(*newvm), GFP_KERNEL);
+	if (!newvm)
+		return -ENOMEM;
+
+	for (i = 0; i < arg->nr_acl_entries; i++) {
+		if (arg->vmids[i] < 0 || arg->vmids[i] >= 64) {
+			ret = -EINVAL;
+			goto out_free;
+		}
+		newvm[i].vmid = arg->vmids[i];
+		newvm[i].perm = arg->perms[i];
+		dst_bits |= BIT_ULL(arg->vmids[i]);
+	}
+	src_bits = BIT_ULL(VMID_HLOS);
+
+	for_each_sg(sgt->sgl, sg, sgt->orig_nents, i) {
+		if (!sg->length)
+			continue;
+		cur = src_bits;
+		ret = qcom_scm_assign_mem(sg_phys(sg), sg->length, &cur,
+					  newvm, arg->nr_acl_entries);
+		if (ret) {
+			pr_err("%s: assign failed for seg %d (%pa+%u): %d\n",
+			       __func__, i, &(phys_addr_t){sg_phys(sg)},
+			       sg->length, ret);
+			break;
+		}
+		assigned = i + 1;
+	}
+
+	if (ret && assigned > 0) {
+		struct qcom_scm_vmperm oldvm = {
+			.vmid = VMID_HLOS,
+			.perm = PERM_READ | PERM_WRITE | PERM_EXEC,
+		};
+		int rb_ret;
+
+		for_each_sg(sgt->sgl, sg, assigned, j) {
+			if (!sg->length)
+				continue;
+			cur = dst_bits;
+			rb_ret = qcom_scm_assign_mem(sg_phys(sg), sg->length,
+						     &cur, &oldvm, 1);
+			if (rb_ret)
+				pr_err("%s: rollback failed for seg %d: %d\n",
+				       __func__, j, rb_ret);
+		}
+	}
+
+out_free:
+	kfree(newvm);
+	return ret;
+}
+
 int mem_buf_lend(struct dma_buf *dmabuf, struct mem_buf_lend_kernel_arg *arg)
 {
-	return -EOPNOTSUPP;
+	struct mem_buf_vmperm *vmperm;
+	int i, ret;
+
+	if (!dmabuf || !dmabuf->ops || !arg || !arg->nr_acl_entries ||
+	    !arg->vmids || !arg->perms)
+		return -EINVAL;
+
+	/*
+	 * Only the msm_vidc secure-bitstream BIN use case is implemented
+	 * here.  Leave every other caller (e.g. eva msm_smem, which relies
+	 * on -EOPNOTSUPP to take its own cvp_scm_assign_sgt fallback)
+	 * unchanged.
+	 */
+	if (arg->nr_acl_entries != 1 || arg->vmids[0] != VMID_CP_BITSTREAM)
+		return -EOPNOTSUPP;
+
+	vmperm = to_mem_buf_vmperm(dmabuf);
+	if (IS_ERR(vmperm))
+		return PTR_ERR(vmperm);
+
+	/* LEND must not target the current owner (HLOS). */
+	for (i = 0; i < arg->nr_acl_entries; i++) {
+		if (arg->vmids[i] == VMID_HLOS)
+			return -EINVAL;
+	}
+
+	mutex_lock(&vmperm->lock);
+	if (vmperm->flags & (MEM_BUF_WRAPPER_FLAG_LENDSHARE |
+			     MEM_BUF_WRAPPER_FLAG_STATIC_VM |
+			     MEM_BUF_WRAPPER_FLAG_ACCEPT)) {
+		ret = -EINVAL;
+		goto unlock;
+	}
+
+	ret = mem_buf_lend_hyp_assign(vmperm->sgt, arg);
+	if (!ret) {
+		vmperm->flags |= MEM_BUF_WRAPPER_FLAG_LENDSHARE;
+		vmperm->current_vm_perms = 0; /* HLOS no longer owns it */
+	}
+unlock:
+	mutex_unlock(&vmperm->lock);
+	return ret;
 }
 EXPORT_SYMBOL(mem_buf_lend);
 
