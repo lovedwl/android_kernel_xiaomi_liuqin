@@ -291,12 +291,21 @@ static int cvp_scm_assign_sgt(struct sg_table *sgt, u32 src_vmid,
 		.perm = QCOM_SCM_PERM_RWX,
 	};
 	struct scatterlist *sg;
+	unsigned int nents;
+	size_t total_len = 0;
 	int i, assigned = 0, rc = 0;
 
-	if (!sgt || !sgt->sgl || !sgt->nents)
+	if (!sgt || !sgt->sgl || !sgt->orig_nents)
 		return -EINVAL;
 
-	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
+	/*
+	 * After iommu_dma_map_sg(), sgt->nents is coalesced (often 1) while
+	 * physical pages span sgt->orig_nents. Always assign every physical
+	 * scatterlist entry via orig_nents, otherwise pages 2..N stay in HLOS
+	 * and trigger a TZ Stage-2 XPU reset when EVA touches them.
+	 */
+	nents = sgt->orig_nents;
+	for_each_sg(sgt->sgl, sg, nents, i) {
 		u64 src = BIT_ULL(src_vmid);
 
 		if (!sg->length)
@@ -304,12 +313,15 @@ static int cvp_scm_assign_sgt(struct sg_table *sgt, u32 src_vmid,
 		rc = qcom_scm_assign_mem(sg_phys(sg), sg->length, &src, &dst, 1);
 		if (rc)
 			goto err_rollback;
+		total_len += sg->length;
 		assigned++;
 	}
+	dprintk(CVP_MEM, "cvp_scm_assign_sgt: vmid %u->%u ok (%d/%u orig_nents, nents=%u, %zu B)\n",
+		src_vmid, dst_vmid, assigned, nents, sgt->nents, total_len);
 	return 0;
 
 err_rollback:
-	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
+	for_each_sg(sgt->sgl, sg, nents, i) {
 		u64 rb_src = BIT_ULL(dst_vmid);
 
 		if (!sg->length)
