@@ -392,8 +392,7 @@ static int qcom_adreno_smmu_init_context(struct arm_smmu_domain *smmu_domain,
 	 */
 	if (qcom_adreno_can_do_ttbr1(smmu_domain->smmu) &&
 	    (smmu_domain->stage == ARM_SMMU_DOMAIN_S1) &&
-	    (smmu_domain->cfg.fmt == ARM_SMMU_CTX_FMT_AARCH64) &&
-	    !(dev->of_node && of_device_is_compatible(dev->of_node, "qcom,smmu-kgsl-cb")))
+	    (smmu_domain->cfg.fmt == ARM_SMMU_CTX_FMT_AARCH64))
 		pgtbl_cfg->quirks |= IO_PGTABLE_QUIRK_ARM_TTBR1;
 
 	/*

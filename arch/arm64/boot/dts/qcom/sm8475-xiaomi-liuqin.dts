@@ -3031,6 +3031,7 @@
 		qcom,min-access-length = <32>;
 		qcom,ubwc-mode = <4>;
 		qcom,gpu-qdss-stm = <0x161c0000 0x40000>;
+		qcom,tzone-names = "gpuss-0", "gpuss-1";
 		interconnects = <&gem_noc MASTER_GFX3D 0 &mc_virt SLAVE_EBI1 0>;
 		interconnect-names = "gpu_icc_path";
 		qcom,bus-table-cnoc = <0 100>;
@@ -3281,6 +3282,8 @@
 			      "memnoc_clk", "ahb_clk", "hub_clk", "apb_pclk";
 		iommus = <&adreno_smmu 5 0x400>;
 		qcom,iommu-dma = "disabled";
+		mboxes = <&qmp_aop 0>;
+		mbox-names = "aop";
 	};
 };
 

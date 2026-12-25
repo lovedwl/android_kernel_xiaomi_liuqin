@@ -171,6 +171,8 @@ struct kgsl_iommu {
 	u32 pagesize;
 	/** @cx_gdsc: CX GDSC handle in case the IOMMU needs it */
 	struct regulator *cx_gdsc;
+	/** @smmu_dev: mainline arm-smmu device kept runtime-active while bound */
+	struct device *smmu_dev;
 };
 
 /*

@@ -585,9 +585,91 @@ done:
 	mutex_unlock(&kernel_map_global_lock);
 }
 
-#if IS_ENABLED(CONFIG_QCOM_SECURE_BUFFER)
+#if IS_ENABLED(CONFIG_QCOM_KGSL)
 
+#include <linux/firmware/qcom/qcom_scm.h>
 #include <soc/qcom/secure_buffer.h>
+
+/*
+ * 6.12 port: CONFIG_QCOM_SECURE_BUFFER does not exist in this tree, so
+ * <soc/qcom/secure_buffer.h> only gives the -EINVAL stubs.  Implement the
+ * table form on top of mainline qcom_scm_assign_mem(); walk sgt->orig_nents
+ * (not the DMA-merged nents) so every page is reassigned, with the same
+ * partial-assignment rollback as qcom_dma_heap_secure_utils.c.
+ */
+static int kgsl_hyp_assign_table(struct sg_table *sgt,
+		u32 *source_vm_list, int source_nelems,
+		int *dest_vmids, int *dest_perms, int dest_nelems)
+{
+	struct qcom_scm_vmperm *newvm, *oldvm = NULL;
+	struct scatterlist *sg;
+	u64 src_bits = 0, dst_bits = 0;
+	int i, j, assigned = 0, ret = 0;
+
+	if (!sgt || !sgt->sgl || !sgt->orig_nents || !source_vm_list ||
+	    source_nelems <= 0 || !dest_vmids || !dest_perms ||
+	    dest_nelems <= 0)
+		return -EINVAL;
+
+	newvm = kcalloc(dest_nelems, sizeof(*newvm), GFP_KERNEL);
+	if (!newvm)
+		return -ENOMEM;
+
+	for (i = 0; i < source_nelems; i++) {
+		if (source_vm_list[i] >= 64) {
+			ret = -EINVAL;
+			goto out_free;
+		}
+		src_bits |= BIT_ULL(source_vm_list[i]);
+	}
+	for (i = 0; i < dest_nelems; i++) {
+		if (dest_vmids[i] < 0 || dest_vmids[i] >= 64) {
+			ret = -EINVAL;
+			goto out_free;
+		}
+		dst_bits |= BIT_ULL(dest_vmids[i]);
+		newvm[i].vmid = dest_vmids[i];
+		newvm[i].perm = dest_perms[i];
+	}
+
+	for_each_sg(sgt->sgl, sg, sgt->orig_nents, i) {
+		u64 src = src_bits;
+
+		if (!sg->length)
+			continue;
+		ret = qcom_scm_assign_mem(sg_phys(sg), sg->length, &src,
+					  newvm, dest_nelems);
+		if (ret)
+			break;
+		assigned = i + 1;
+	}
+
+	/* Roll back already-assigned segments on partial failure. */
+	if (ret && assigned > 0) {
+		oldvm = kcalloc(source_nelems, sizeof(*oldvm), GFP_KERNEL);
+		if (oldvm) {
+			for (j = 0; j < source_nelems; j++) {
+				oldvm[j].vmid = source_vm_list[j];
+				oldvm[j].perm = source_vm_list[j] == VMID_HLOS ?
+					(PERM_READ | PERM_WRITE | PERM_EXEC) :
+					(PERM_READ | PERM_WRITE);
+			}
+			for_each_sg(sgt->sgl, sg, assigned, j) {
+				u64 cur = dst_bits;
+
+				if (!sg->length)
+					continue;
+				qcom_scm_assign_mem(sg_phys(sg), sg->length,
+						    &cur, oldvm, source_nelems);
+			}
+		}
+		kfree(oldvm);
+	}
+
+out_free:
+	kfree(newvm);
+	return ret;
+}
 
 static int lock_sgt(struct sg_table *sgt, u64 size)
 {
@@ -597,8 +679,8 @@ static int lock_sgt(struct sg_table *sgt, u64 size)
 	int ret;
 
 	do {
-		ret = hyp_assign_table(sgt, &source_vm, 1, &dest_vm,
-					&dest_perms, 1);
+		ret = kgsl_hyp_assign_table(sgt, &source_vm, 1, &dest_vm,
+					    &dest_perms, 1);
 	} while (ret == -EAGAIN);
 
 	if (ret) {
@@ -627,8 +709,8 @@ static int unlock_sgt(struct sg_table *sgt)
 	int ret;
 
 	do {
-		ret = hyp_assign_table(sgt, &source_vm, 1, &dest_vm,
-					&dest_perms, 1);
+		ret = kgsl_hyp_assign_table(sgt, &source_vm, 1, &dest_vm,
+					    &dest_perms, 1);
 	} while (ret == -EAGAIN);
 
 	if (ret)
@@ -832,7 +914,7 @@ void kgsl_sharedmem_free(struct kgsl_memdesc *memdesc)
 		memdesc->ops->free(memdesc);
 }
 
-#if IS_ENABLED(CONFIG_QCOM_SECURE_BUFFER)
+#if IS_ENABLED(CONFIG_QCOM_KGSL)
 void kgsl_free_secure_page(struct page *page)
 {
 	struct sg_table sgt;
@@ -1284,7 +1366,7 @@ static int _kgsl_alloc_pages(struct kgsl_memdesc *memdesc,
 	return count;
 }
 
-#if IS_ENABLED(CONFIG_QCOM_SECURE_BUFFER)
+#if IS_ENABLED(CONFIG_QCOM_KGSL)
 static void kgsl_free_secure_system_pages(struct kgsl_memdesc *memdesc)
 {
 	int i;
@@ -1420,7 +1502,7 @@ static const struct kgsl_memdesc_ops kgsl_contiguous_ops = {
 	.put_gpuaddr = kgsl_unmap_and_put_gpuaddr,
 };
 
-#if IS_ENABLED(CONFIG_QCOM_SECURE_BUFFER)
+#if IS_ENABLED(CONFIG_QCOM_KGSL)
 static const struct kgsl_memdesc_ops kgsl_secure_system_ops = {
 	.free = kgsl_free_secure_system_pages,
 	/* FIXME: Make sure vmflags / vmfault does the right thing here */
@@ -1490,7 +1572,7 @@ static int kgsl_system_alloc_pages(u64 size, struct page ***pages,
 	return npages;
 }
 
-#if IS_ENABLED(CONFIG_QCOM_SECURE_BUFFER)
+#if IS_ENABLED(CONFIG_QCOM_KGSL)
 static int kgsl_alloc_secure_pages(struct kgsl_device *device,
 		struct kgsl_memdesc *memdesc, u64 size, u64 flags, u32 priv)
 {
@@ -1639,7 +1721,7 @@ static int kgsl_alloc_contiguous(struct kgsl_device *device,
 	return ret;
 }
 
-#if IS_ENABLED(CONFIG_QCOM_SECURE_BUFFER)
+#if IS_ENABLED(CONFIG_QCOM_KGSL)
 static int kgsl_allocate_secure(struct kgsl_device *device,
 		struct kgsl_memdesc *memdesc, u64 size, u64 flags, u32 priv)
 {
