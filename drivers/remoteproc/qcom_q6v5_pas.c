@@ -113,12 +113,12 @@ static ssize_t txn_id_show(struct device *dev, struct device_attribute *attr, ch
 	struct platform_device *pdev = container_of(dev, struct platform_device, dev);
 	struct qcom_adsp *adsp = (struct qcom_adsp *)platform_get_drvdata(pdev);
 
-	return sysfs_emit(buf, "%zu\n", qcom_sysmon_get_txn_id(adsp->sysmon));
+	return sysfs_emit(buf, "%u\n", qcom_sysmon_get_txn_id(adsp->sysmon));
 }
 static DEVICE_ATTR_RO(txn_id);
 
-void adsp_segment_dump(struct rproc *rproc, struct rproc_dump_segment *segment,
-		     void *dest, size_t offset, size_t size)
+static void adsp_segment_dump(struct rproc *rproc, struct rproc_dump_segment *segment,
+			      void *dest, size_t offset, size_t size)
 {
 	struct qcom_adsp *adsp = rproc->priv;
 	int total_offset;
