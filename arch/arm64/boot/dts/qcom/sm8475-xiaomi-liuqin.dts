@@ -678,6 +678,8 @@
 	regulators-1 {
 		compatible = "qcom,pm8350c-rpmh-regulators";
 		qcom,pmic-id = "c";
+		vdd-l3-l4-l5-l7-l13-supply = <&pm8350c_bob>;
+		vdd-l6-l9-l11-supply = <&pm8350c_bob>;
 
 		pm8350c_s1: smps1 {
 			regulator-name = "pm8350c_s1";
@@ -692,8 +694,9 @@
 		 */
 		pm8350c_bob: bob {
 			regulator-name = "pm8350c_bob";
-			regulator-min-microvolt = <3000000>;
-			regulator-max-microvolt = <3980000>;
+			regulator-min-microvolt = <3008000>;
+			regulator-max-microvolt = <3960000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
 		};
 
 		/* Camera S5KJN1 vddio. */

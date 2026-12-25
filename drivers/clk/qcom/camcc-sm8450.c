@@ -3058,7 +3058,7 @@ static struct gdsc sm8475_ife_0_gdsc = {
 static struct gdsc sm8475_bps_gdsc = {
 	.gdscr = 0x10004,
 	.pd = { .name = "bps_gdsc" },
-	.flags = HW_CTRL | RETAIN_FF_ENABLE,
+	.flags = HW_CTRL_TRIGGER | RETAIN_FF_ENABLE,
 	.parent = &sm8475_titan_top_gdsc.pd,
 	.pwrsts = PWRSTS_OFF_ON,
 };
@@ -3066,7 +3066,7 @@ static struct gdsc sm8475_bps_gdsc = {
 static struct gdsc sm8475_ipe_0_gdsc = {
 	.gdscr = 0x10078,
 	.pd = { .name = "ipe_0_gdsc" },
-	.flags = HW_CTRL | RETAIN_FF_ENABLE,
+	.flags = HW_CTRL_TRIGGER | RETAIN_FF_ENABLE,
 	.parent = &sm8475_titan_top_gdsc.pd,
 	.pwrsts = PWRSTS_OFF_ON,
 };

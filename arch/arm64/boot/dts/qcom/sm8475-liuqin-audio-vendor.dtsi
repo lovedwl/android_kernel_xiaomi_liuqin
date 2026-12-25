@@ -656,8 +656,8 @@
 				qcom,cdc-micbias3-mv = <0xabe>;
 				qcom,cdc-micbias4-mv = <0xabe>;
 				qcom,cdc-vdd-mic-bias-current = <0x7530>;
-				/* BOB is 3.0 V + 32 mV steps; 3.296 V is not a selector. */
-				qcom,cdc-vdd-mic-bias-voltage = <3320000 3320000>;
+				/* BOB is 3.0 V + 32 mV steps; allow headroom up to 3.96 V for L7C (cam_vaf). */
+				qcom,cdc-vdd-mic-bias-voltage = <3320000 3960000>;
 				cdc-vdd-mic-bias-supply = <&pm8350c_bob>;
 				qcom,cdc-vdd-buck-current = <0x9eb10>;
 				qcom,cdc-vdd-buck-voltage = <0x1b7740 0x1b7740>;
