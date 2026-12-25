@@ -321,7 +321,7 @@ static void msm_hdcp_remove(struct platform_device *pdev)
 
 static struct platform_driver msm_hdcp_driver = {
 	.probe = msm_hdcp_probe,
-	.remove_new = msm_hdcp_remove,
+	.remove = msm_hdcp_remove,
 	.driver = {
 		.name = "msm_hdcp",
 		.of_match_table = msm_hdcp_dt_match,

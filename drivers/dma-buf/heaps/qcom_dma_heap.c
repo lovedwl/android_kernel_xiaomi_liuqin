@@ -16,7 +16,7 @@
 #include "qcom_secure_system_heap.h"
 #include "qcom_bitstream_contig_heap.h"
 
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("DMA_BUF");
 
 static int qcom_dma_heap_probe(struct platform_device *pdev)
 {

@@ -262,7 +262,7 @@ static struct platform_driver cdsp_loader_driver = {
 		.of_match_table = cdsp_loader_dt_match,
 	},
 	.probe = cdsp_loader_probe,
-	.remove_new = cdsp_loader_remove,
+	.remove = cdsp_loader_remove,
 };
 
 static int __init cdsp_loader_init(void)

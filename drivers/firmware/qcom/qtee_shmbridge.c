@@ -498,7 +498,7 @@ MODULE_DEVICE_TABLE(of, qtee_shmbridge_of_match);
 
 static struct platform_driver qtee_shmbridge_driver = {
 	.probe = qtee_shmbridge_probe,
-	.remove_new = qtee_shmbridge_remove,
+	.remove = qtee_shmbridge_remove,
 	.driver = {
 		.name = "shared_memory_bridge",
 		.of_match_table = qtee_shmbridge_of_match,

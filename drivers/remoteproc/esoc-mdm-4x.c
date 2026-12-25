@@ -1250,7 +1250,7 @@ static void mdm_remove(struct platform_device *pdev)
 
 static struct platform_driver mdm_driver = {
 	.probe		= mdm_probe,
-	.remove_new	= mdm_remove,
+	.remove	= mdm_remove,
 	.driver = {
 		.name	= "ext-mdm",
 		.of_match_table = of_match_ptr(mdm_dt_match),

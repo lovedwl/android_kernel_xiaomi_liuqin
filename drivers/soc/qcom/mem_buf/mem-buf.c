@@ -34,7 +34,7 @@
 #include "mem-buf-ids.h"
 #include "trace-mem-buf.h"
 
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("DMA_BUF");
 
 #define MEM_BUF_MAX_DEVS 1
 #define MEM_BUF_MHP_ALIGNMENT (1UL << SUBSECTION_SHIFT)

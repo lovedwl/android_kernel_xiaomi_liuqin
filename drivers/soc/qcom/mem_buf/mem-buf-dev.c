@@ -17,7 +17,7 @@
 #include "mem-buf-dev.h"
 #include "mem-buf-ids.h"
 
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("DMA_BUF");
 
 #define CREATE_TRACE_POINTS
 #include "trace-mem-buf.h"

@@ -199,7 +199,7 @@ static const struct of_device_id glink_match_table[] = {
 
 static struct platform_driver glink_probe_driver = {
 	.probe = glink_probe,
-	.remove_new = glink_remove,
+	.remove = glink_remove,
 	.driver = {
 		.name = "msm_glink",
 		.of_match_table = glink_match_table,

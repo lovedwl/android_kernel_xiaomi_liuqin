@@ -7015,7 +7015,7 @@ static struct platform_driver battery_chg_driver = {
 		.of_match_table = battery_chg_match_table,
 	},
 	.probe = battery_chg_probe,
-	.remove_new = battery_chg_remove,
+	.remove = battery_chg_remove,
 };
 module_platform_driver(battery_chg_driver);
 

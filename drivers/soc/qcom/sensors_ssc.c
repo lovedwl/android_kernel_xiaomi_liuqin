@@ -465,7 +465,7 @@ static struct platform_driver sensors_ssc_driver = {
 		.of_match_table = msm_ssc_sensors_dt_match,
 	},
 	.probe = sensors_ssc_probe,
-	.remove_new = sensors_ssc_remove,
+	.remove = sensors_ssc_remove,
 };
 
 static int __init sensors_ssc_init(void)

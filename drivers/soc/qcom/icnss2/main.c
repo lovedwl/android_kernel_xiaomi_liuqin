@@ -4635,7 +4635,7 @@ static const struct dev_pm_ops icnss_pm_ops = {
 
 static struct platform_driver icnss_driver = {
 	.probe  = icnss_probe,
-	.remove_new = icnss_remove,
+	.remove = icnss_remove,
 	.driver = {
 		.name = "icnss2",
 		.pm = &icnss_pm_ops,

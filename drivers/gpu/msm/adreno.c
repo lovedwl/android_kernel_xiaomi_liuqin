@@ -3486,7 +3486,7 @@ static const struct dev_pm_ops adreno_pm_ops = {
 
 static struct platform_driver adreno_platform_driver = {
 	.probe = adreno_probe,
-	.remove_new = adreno_remove,
+	.remove = adreno_remove,
 	.driver = {
 		.name = "kgsl-3d",
 		.pm = &adreno_pm_ops,

@@ -60,7 +60,7 @@
 #include "sde_wb.h"
 #include "sde_dbg.h"
 
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("DMA_BUF");
 
 /*
  * MSM driver version:
@@ -131,7 +131,7 @@ static void msm_drm_display_thread_priority_worker(struct kthread_work *work)
  * Zero for success or -errorno.
  */
 int msm_atomic_check(struct drm_device *dev,
-			    struct drm_atomic_state *state)
+			    struct drm_atomic_commit *state)
 {
 	struct msm_drm_private *priv;
 
@@ -1138,7 +1138,7 @@ static void msm_lastclose(struct drm_device *dev)
 		struct drm_vblank_crtc *vblank = &dev->vblank[i];
 		struct timer_list *disable_timer = &vblank->disable_timer;
 
-		if (del_timer_sync(disable_timer))
+		if (timer_delete_sync(disable_timer))
 			disable_timer->function(disable_timer);
 	}
 

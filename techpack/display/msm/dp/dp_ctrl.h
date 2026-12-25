@@ -47,5 +47,6 @@ struct dp_ctrl_in {
 
 struct dp_ctrl *dp_ctrl_get(struct dp_ctrl_in *in);
 void dp_ctrl_put(struct dp_ctrl *dp_ctrl);
+void dp_ctrl_set_sim_mode(struct dp_ctrl *dp_ctrl, bool en);
 
 #endif /* _DP_CTRL_H_ */

@@ -837,7 +837,7 @@ static struct platform_driver mhi_dev_net_driver = {
 		.of_match_table = mhi_dev_net_match_table,
 	},
 	.probe		= mhi_dev_net_probe,
-	.remove_new	= mhi_dev_net_remove,
+	.remove	= mhi_dev_net_remove,
 };
 
 static int __init mhi_dev_net_init(void)

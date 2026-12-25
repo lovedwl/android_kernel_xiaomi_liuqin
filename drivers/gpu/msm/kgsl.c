@@ -395,13 +395,13 @@ static void kgsl_destroy_anon(struct kgsl_memdesc *memdesc)
 			 * were writable by the GPU.
 			 */
 			if (!(memdesc->flags & KGSL_MEMFLAGS_GPUREADONLY))
-				set_page_dirty_lock(nth_page(page, j));
+				set_page_dirty_lock((page + j));
 
 			/*
 			 * Put the page reference taken using get_user_pages
 			 * during memdesc_sg_virt.
 			 */
-			put_page(nth_page(page, j));
+			put_page((page + j));
 		}
 	}
 
@@ -1098,7 +1098,7 @@ static void _log_gpu_work_events(struct work_struct *work)
 
 static void kgsl_work_period_timer(struct timer_list *t)
 {
-	struct kgsl_device *device = from_timer(device, t, work_period_timer);
+	struct kgsl_device *device = timer_container_of(device, t, work_period_timer);
 
 	queue_work(kgsl_driver.lockless_workqueue, &device->work_period_ws);
 }
@@ -5193,7 +5193,7 @@ error:
 
 void kgsl_device_platform_remove(struct kgsl_device *device)
 {
-	del_timer(&device->work_period_timer);
+	timer_delete(&device->work_period_timer);
 
 	if (device->events_wq) {
 		destroy_workqueue(device->events_wq);
@@ -5366,6 +5366,7 @@ int __init kgsl_core_init(void)
 err:
 	kgsl_core_exit();
 	return result;
-}MODULE_IMPORT_NS(DMA_BUF);
+}
+MODULE_IMPORT_NS("DMA_BUF");
 
 

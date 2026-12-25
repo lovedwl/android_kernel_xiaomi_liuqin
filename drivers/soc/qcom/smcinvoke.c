@@ -39,7 +39,7 @@
 #define CREATE_TRACE_POINTS
 #include "trace_smcinvoke.h"
 
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("DMA_BUF");
 
 
 #define SMCINVOKE_DEV				"smcinvoke"
@@ -2925,7 +2925,7 @@ static const struct of_device_id smcinvoke_match[] = {
 
 static struct platform_driver smcinvoke_plat_driver = {
 	.probe = smcinvoke_probe,
-	.remove_new = smcinvoke_remove,
+	.remove = smcinvoke_remove,
 	.suspend = smcinvoke_suspend,
 	.resume = smcinvoke_resume,
 	.driver = {

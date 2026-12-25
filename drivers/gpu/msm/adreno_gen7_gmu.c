@@ -2329,7 +2329,7 @@ static int gen7_gmu_iommu_init(struct gen7_gmu_device *gmu)
 	int ret;
 	int no_stall = 1;
 
-	gmu->domain = iommu_domain_alloc(&platform_bus_type);
+	gmu->domain = iommu_paging_domain_alloc(&gmu->pdev->dev);
 	if (gmu->domain == NULL) {
 		dev_err(&gmu->pdev->dev, "Unable to allocate GMU IOMMU domain\n");
 		return -ENODEV;
@@ -2838,7 +2838,7 @@ no_gx_power:
 
 	clear_bit(GMU_PRIV_GPU_STARTED, &gmu->flags);
 
-	del_timer_sync(&device->idle_timer);
+	timer_delete_sync(&device->idle_timer);
 
 	kgsl_pwrscale_sleep(device);
 
@@ -3239,7 +3239,7 @@ static const struct of_device_id gen7_gmu_match_table[] = {
 
 struct platform_driver gen7_gmu_driver = {
 	.probe = gen7_gmu_probe_dev,
-	.remove_new = gen7_gmu_remove_dev,
+	.remove = gen7_gmu_remove_dev,
 	.driver = {
 		.name = "adreno-gen7-gmu",
 		.of_match_table = gen7_gmu_match_table,
