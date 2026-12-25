@@ -3581,6 +3581,57 @@ error:
 	return rc;
 }
 
+static int dsi_panel_parse_esd_gpio_config(struct dsi_panel *panel)
+{
+	u32 gpio_flags;
+	int gpio, rc = 0;
+
+	if (!panel || !panel->panel_of_node)
+		return -EINVAL;
+
+	gpio = of_get_named_gpio(panel->panel_of_node,
+				"mi,esd-err-irq-gpio", 0);
+	if (gpio < 0)
+		return 0;
+	panel->esd_err_irq_gpio = gpio;
+	/* 6.12: of_get_named_gpio_flags() is gone; DT cell #2 is the flags. */
+	if (!of_property_read_u32_index(panel->panel_of_node,
+				"mi,esd-err-irq-gpio", 2, &gpio_flags))
+		panel->esd_err_irq_flags = gpio_flags;
+	panel->esd_err_irq = gpio_to_irq(gpio);
+
+	rc = gpio_request(gpio, "esd_err_irq_gpio");
+	if (rc) {
+		DSI_ERR("failed to request esd irq gpio %d, rc=%d\n", gpio, rc);
+		return rc;
+	}
+	gpio_direction_input(gpio);
+
+	if (!strcmp(panel->name, "xiaomi m81 42 02 0b dualdsi dsc lcd video panel") ||
+			!strcmp(panel->name, "xiaomi m81 36 02 0a dualdsi dsc lcd video panel") ||
+			!strcmp(panel->name, "xiaomi m80 42 02 0a video mode dual dsi dphy panel")) {
+		gpio = of_get_named_gpio(panel->panel_of_node,
+					"mi,esd-err-irq-gpio-second", 0);
+		if (gpio < 0)
+			return rc;
+		panel->esd_err_irq_gpio_second = gpio;
+		if (!of_property_read_u32_index(panel->panel_of_node,
+					"mi,esd-err-irq-gpio-second", 2,
+					&gpio_flags))
+			panel->esd_err_irq_flags_second = gpio_flags;
+		panel->esd_err_irq_second = gpio_to_irq(gpio);
+		rc = gpio_request(gpio, "esd_err_irq_gpio_second");
+		if (rc) {
+			DSI_ERR("failed to request esd irq gpio second %d, rc=%d\n",
+					gpio, rc);
+			return rc;
+		}
+		gpio_direction_input(gpio);
+	}
+
+	return rc;
+}
+
 static int dsi_panel_parse_esd_config(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -3591,6 +3642,11 @@ static int dsi_panel_parse_esd_config(struct dsi_panel *panel)
 
 	esd_config = &panel->esd_config;
 	esd_config->status_mode = ESD_MODE_MAX;
+
+	rc = dsi_panel_parse_esd_gpio_config(panel);
+	if (rc)
+		DSI_ERR("failed to parse esd gpio config, rc=%d\n", rc);
+
 	esd_config->esd_enabled = utils->read_bool(utils->data,
 		"qcom,esd-check-enabled");
 
@@ -3612,6 +3668,8 @@ static int dsi_panel_parse_esd_config(struct dsi_panel *panel)
 				rc = -EINVAL;
 				goto error;
 			}
+		} else if (!strcmp(string, "irq_check")) {
+			esd_config->status_mode = ESD_MODE_IRQ;
 		} else {
 			DSI_ERR("No valid panel-status-check-mode string\n");
 			rc = -EINVAL;
@@ -3635,6 +3693,8 @@ static int dsi_panel_parse_esd_config(struct dsi_panel *panel)
 		esd_mode = "bta_trigger";
 	} else if (panel->esd_config.status_mode ==  ESD_MODE_PANEL_TE) {
 		esd_mode = "te_check";
+	} else if (panel->esd_config.status_mode == ESD_MODE_IRQ) {
+		esd_mode = "irq_check";
 	}
 
 	DSI_DEBUG("ESD enabled with mode: %s\n", esd_mode);

@@ -255,6 +255,9 @@ static void dsi_bridge_enable(struct drm_bridge *bridge)
 	}
 	display = c_bridge->display;
 
+	if (display)
+		dsi_display_esd_irq_ctrl(display, true);
+
 	rc = dsi_display_post_enable(display);
 	if (rc)
 		DSI_ERR("[%d] DSI display post enabled failed, rc=%d\n",
@@ -294,6 +297,9 @@ static void dsi_bridge_disable(struct drm_bridge *bridge)
 		return;
 	}
 	display = c_bridge->display;
+
+	if (display)
+		dsi_display_esd_irq_ctrl(display, false);
 
 	/* Panic-unprepare any panel follower before the panel goes dark. */
 	if (display && display->panel)
@@ -1259,16 +1265,19 @@ enum drm_mode_status dsi_conn_mode_valid(struct drm_connector *connector,
 
 void dsi_conn_mi_dfps_kickoff(struct drm_connector *connector, void *display)
 {
+	struct dsi_display *dsi_display = display;
 	struct drm_encoder *encoder;
 
-	if (!connector || !display)
+	if (!connector || !dsi_display)
+		return;
+	if (!dsi_display->mi_dfps_fps_pending)
 		return;
 
 	encoder = connector->state ? connector->state->best_encoder : NULL;
 	if (encoder)
-		(void)sde_encoder_wait_for_event(encoder, MSM_ENC_ACTIVE_REGION);
+		(void)sde_encoder_vid_wait_for_active(encoder);
 
-	dsi_display_mi_dfps_kickoff_send(display);
+	dsi_display_mi_dfps_kickoff_send(dsi_display);
 }
 
 int dsi_conn_pre_kickoff(struct drm_connector *connector,

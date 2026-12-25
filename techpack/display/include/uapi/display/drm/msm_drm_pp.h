@@ -170,9 +170,6 @@ struct drm_msm_sixzone_curve {
  * @sat_hold: Saturation hold info.
  * @val_hold: Value hold info.
  * @curve: HSV adjustment curve lut.
- * @sat_adjust_p0: Saturation adjustment curve.
- * @sat_adjust_p1: Saturation adjustment curve.
- * @curve_p2: Saturation Mid/Saturation High adjustment
  */
 struct drm_msm_sixzone {
 	__u64 flags;
@@ -182,9 +179,6 @@ struct drm_msm_sixzone {
 	__u32 sat_hold;
 	__u32 val_hold;
 	struct drm_msm_sixzone_curve curve[SIXZONE_LUT_SIZE];
-	__u32 sat_adjust_p0;
-	__u32 sat_adjust_p1;
-	__u32 curve_p2[SIXZONE_LUT_SIZE];
 };
 
 #define GAMUT_3D_MODE_17 1

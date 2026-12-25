@@ -6597,6 +6597,11 @@ static void sde_crtc_install_properties(struct drm_crtc *crtc,
 		msm_property_install_range(&sde_crtc->property_info, "frame_data",
 				0x0, 0, ~0, 0, CRTC_PROP_FRAME_DATA_BUF);
 
+	/* Xiaomi mi_sde_crtc_install_properties @0x178540: mi_fod_sync_info */
+	msm_property_install_range(&sde_crtc->property_info,
+			"mi_fod_sync_info", 0x0, 0, 0xFFFFFFFF, 0,
+			CRTC_PROP_MI_FOD_SYNC_INFO);
+
 	vfree(info);
 }
 

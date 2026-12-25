@@ -355,6 +355,8 @@ void sde_encoder_kickoff(struct drm_encoder *encoder, bool config_changed);
 int sde_encoder_wait_for_event(struct drm_encoder *drm_encoder,
 						enum msm_event_wait event);
 
+int sde_encoder_vid_wait_for_active(struct drm_encoder *drm_encoder);
+
 /**
  * sde_encoder_idle_request - request for idle request to avoid 4 vsync cycle
  *                            to turn off the clocks.

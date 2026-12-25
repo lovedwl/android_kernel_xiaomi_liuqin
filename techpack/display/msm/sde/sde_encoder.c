@@ -20,6 +20,7 @@
 #define pr_fmt(fmt)	"[drm:%s:%d] " fmt, __func__, __LINE__
 #include <linux/kthread.h>
 #include <linux/debugfs.h>
+#include <linux/delay.h>
 #include <linux/input.h>
 #include <linux/seq_file.h>
 #include <linux/sde_rsc.h>
@@ -5610,6 +5611,55 @@ int sde_encoder_wait_for_event(struct drm_encoder *drm_enc,
 	}
 
 	return ret;
+}
+
+/*
+ * Xiaomi DFPS: stock sde_encoder_vid_wait_for_active @0x79380. Same
+ * semantics as the generic wait_for_active but with 150 retries and the
+ * upper bound min_ln_cnt + 3/4 * vdisplay (only mi panel ids 19/20/21
+ * use min_ln_cnt + vdisplay/10; liuqin m81_42_02_0b is id 23 -> 3/4).
+ */
+int sde_encoder_vid_wait_for_active(struct drm_encoder *drm_enc)
+{
+	struct sde_encoder_virt *sde_enc;
+	struct sde_encoder_phys *phys;
+	struct drm_display_mode mode;
+	u32 ln_cnt, min_ln_cnt, active_lns_cnt, max_ln_cnt;
+	int i, retry;
+
+	if (!drm_enc)
+		return -EINVAL;
+
+	sde_enc = to_sde_encoder_virt(drm_enc);
+	if (!sde_enc || !sde_enc->num_phys_encs)
+		return -EINVAL;
+
+	for (i = 0; i < sde_enc->num_phys_encs; i++) {
+		phys = sde_enc->phys_encs[i];
+		if (!phys || !phys->hw_intf ||
+				!phys->hw_intf->ops.get_line_count)
+			continue;
+		if (phys->ops.is_master && !phys->ops.is_master(phys))
+			continue;
+
+		mode = phys->cached_mode;
+		min_ln_cnt = (mode.vtotal - mode.vsync_start) +
+			(mode.vsync_end - mode.vsync_start);
+		active_lns_cnt = mode.vdisplay;
+		max_ln_cnt = min_ln_cnt + active_lns_cnt -
+				(active_lns_cnt >> 2);
+
+		for (retry = 0; retry < 150; retry++) {
+			ln_cnt = phys->hw_intf->ops.get_line_count(
+					phys->hw_intf);
+			if (ln_cnt > min_ln_cnt && ln_cnt < max_ln_cnt)
+				return 0;
+			udelay(800);
+		}
+		return -EINVAL;
+	}
+
+	return -EINVAL;
 }
 
 void sde_encoder_helper_get_jitter_bounds_ns(struct drm_encoder *drm_enc,

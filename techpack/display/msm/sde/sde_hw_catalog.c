@@ -3637,7 +3637,15 @@ static int _sde_vbif_populate_qos_parsing(struct sde_mdss_cfg *sde_cfg,
 		vbif->qos_tbl[i].count = prop_count[prop_index];
 		SDE_DEBUG("qos_tbl[%d].count=%u\n", i, vbif->qos_tbl[i].count);
 
-		entries = 2 * sde_cfg->vbif_qos_nlvl;
+		/*
+		 * liuqin: the Xiaomi 5.10 DT tables carry vbif_qos_nlvl (=8)
+		 * entries, not the 2 * vbif_qos_nlvl this 6.12 code expects
+		 * (dmesg: invalid qos table for client:0..3, prop:9..12).
+		 * Use the actual DT table length.
+		 */
+		entries = prop_count[prop_index];
+		if (!entries)
+			entries = 2 * sde_cfg->vbif_qos_nlvl;
 		if (vbif->qos_tbl[i].count == entries) {
 			vbif->qos_tbl[i].priority_lvl = kcalloc(entries, sizeof(u32), GFP_KERNEL);
 			if (!vbif->qos_tbl[i].priority_lvl) {

@@ -10,12 +10,15 @@
 #include <linux/err.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
+#include <linux/delay.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/regmap.h>
 
+#include "ktz8866_bl_remap.h"
+
 #define DEFAULT_BRIGHTNESS 1500
-#define MAX_BRIGHTNESS 2047
+#define MAX_BRIGHTNESS 4095
 #define REG_MAX 0x15
 
 /* reg */
@@ -40,7 +43,6 @@
 #define PWM_RAMP_TIME 0x15
 
 /* definition */
-#define BL_EN_BIT BIT(6)
 #define LCD_BIAS_EN 0x9F
 #define PWM_HYST 0x5
 
@@ -63,28 +65,41 @@ static int ktz8866_write(struct ktz8866 *ktz, unsigned int reg,
 	return regmap_write(ktz->regmap, reg, val);
 }
 
-static int ktz8866_update_bits(struct ktz8866 *ktz, unsigned int reg,
-			       unsigned int mask, unsigned int val)
-{
-	return regmap_update_bits(ktz->regmap, reg, mask, val);
-}
-
 static int ktz8866_backlight_update_status(struct backlight_device *backlight_dev)
 {
 	struct ktz8866 *ktz = bl_get_data(backlight_dev);
 	unsigned int brightness = backlight_get_brightness(backlight_dev);
+	unsigned int level;
 
-	if (!ktz->led_on && brightness > 0) {
-		ktz8866_update_bits(ktz, BL_EN, BL_EN_BIT, BL_EN_BIT);
+	if (brightness > 4095) {
+		pr_err("ktz8866 backlight out of 4095 too large!!!\n");
+		return 0;
+	}
+
+	/* Xiaomi stock ktz8866_backlight_update_status @0x17d438:
+	 * 0..2047 -> 0..1700 linear; 2048..4095 -> 1700..2047 linear part 2;
+	 * then the mi_bl_level_remap[] exponential table.
+	 */
+	if (brightness > 2047)
+		level = ((1700 ^ 0x7FF) * (brightness - 2048)) / 2047 + 1700;
+	else
+		level = 1700 * brightness / 2047;
+	if (level >= 2047)
+		level = 2047;
+	level = mi_bl_level_remap[level];
+
+	if (level >= 1 && !ktz->led_on) {
+		ktz8866_write(ktz, BL_EN, 0x7f);
 		ktz->led_on = true;
-	} else if (brightness == 0) {
-		ktz8866_update_bits(ktz, BL_EN, BL_EN_BIT, 0);
+	} else if (!level && ktz->led_on) {
+		ktz8866_write(ktz, BL_EN, 0x1f);
+		usleep_range(10000, 10010);
 		ktz->led_on = false;
 	}
 
 	/* Set brightness */
-	ktz8866_write(ktz, BL_BRT_LSB, brightness & 0x7);
-	ktz8866_write(ktz, BL_BRT_MSB, (brightness >> 3) & 0xFF);
+	ktz8866_write(ktz, BL_BRT_LSB, level & 0x7);
+	ktz8866_write(ktz, BL_BRT_MSB, (level >> 3) & 0xFF);
 
 	return 0;
 }
@@ -175,9 +190,23 @@ static struct device_attribute dev_attr_brightness_clone =
 	__ATTR(brightness_clone, 0664, brightness_clone_show, brightness_clone_store);
 static DEVICE_ATTR_RO(max_brightness_clone);
 
+/*
+ * Xiaomi mi_display sysfs node: HWCSession::PanelCalibrationCheck opens
+ * /sys/class/mi_display/disp-DSI-0/wp_info; missing node logs
+ * "open ... wp_info file error".  Stock mi_dsi_display_read_wp_info()
+ * returns an empty (zero-init) oled_wp_info_str followed by a newline.
+ */
+static ssize_t wp_info_show(struct device *dev,
+			    struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "\n");
+}
+static DEVICE_ATTR_RO(wp_info);
+
 static struct attribute *mi_display_attrs[] = {
 	&dev_attr_brightness_clone.attr,
 	&dev_attr_max_brightness_clone.attr,
+	&dev_attr_wp_info.attr,
 	NULL,
 };
 
