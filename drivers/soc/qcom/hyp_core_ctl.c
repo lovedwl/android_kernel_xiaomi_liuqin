@@ -838,7 +838,7 @@ static void gh_suspend_timer_callback(struct timer_list *t)
 
 static inline void gh_del_suspend_timer(void)
 {
-	del_timer(&gh_suspend_timer);
+	timer_delete(&gh_suspend_timer);
 }
 
 static inline void gh_start_suspend_timer(void)

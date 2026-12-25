@@ -4682,10 +4682,10 @@ static int haptics_probe(struct platform_device *pdev)
 	mutex_init(&chip->play.lock);
 	disable_irq_nosync(chip->fifo_empty_irq);
 	chip->fifo_empty_irq_en = false;
-	hrtimer_init(&chip->hbst_off_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	chip->hbst_off_timer.function = haptics_disable_hbst_timer;
-	hrtimer_init(&chip->dph_off_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	chip->dph_off_timer.function = haptics_disable_dph_timer;
+	hrtimer_setup(&chip->hbst_off_timer, haptics_disable_hbst_timer,
+		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+	hrtimer_setup(&chip->dph_off_timer, haptics_disable_dph_timer,
+		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 
 	atomic_set(&chip->play.fifo_status.is_busy, 0);
 	atomic_set(&chip->play.fifo_status.written_done, 0);

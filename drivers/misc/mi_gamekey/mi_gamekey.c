@@ -42,6 +42,12 @@ struct delayed_work open_close_check_right;
 u64 timeout_left  = 0;
 u64 timeout_right = 0;
 
+struct gamekey_gpio {
+	unsigned gpio;
+	unsigned long flags;
+	const char *label;
+};
+
 enum gpio_list {
 	HALL_LEFT = 0,
 	HALL_RIGHT,
@@ -51,7 +57,7 @@ enum gpio_list {
 };
 
 struct hw_info {
-	struct gpio gpio_info[GPIO_MAX]; /*hall left, right; key left, right*/
+	struct gamekey_gpio gpio_info[GPIO_MAX]; /*hall left, right; key left, right*/
 	int hall_l_irq;
 	int hall_r_irq;
 	int key_l_irq;
@@ -141,7 +147,7 @@ static struct miscdevice gamekey_misc = {
 
 /* gpio_request_array()/gpio_free_array() were removed from the legacy gpio
  * API in 6.12; keep the same semantics locally. */
-static int gamekey_gpio_request_array(struct gpio *array, size_t num)
+static int gamekey_gpio_request_array(struct gamekey_gpio *array, size_t num)
 {
 	int i, err;
 
@@ -159,7 +165,7 @@ err_free:
 	return err;
 }
 
-static void gamekey_gpio_free_array(struct gpio *array, size_t num)
+static void gamekey_gpio_free_array(struct gamekey_gpio *array, size_t num)
 {
 	while (num--)
 		gpio_free(array[num].gpio);
@@ -241,7 +247,7 @@ input_reg_err:
 #if 0
 static int set_hardware_debounce(struct gamekey_core *core)
 {
-	struct gpio *gpio_info = core->hw.gpio_info;
+	struct gamekey_gpio *gpio_info = core->hw.gpio_info;
 	int i, ret = 0;
 
 	for (i = 0; i < 4; i++, gpio_info++) {

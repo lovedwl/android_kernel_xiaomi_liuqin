@@ -124,6 +124,7 @@ static int userspace_device_probe(struct platform_device *pdev)
 
 		cdev_instances[idx].cdev = thermal_of_cooling_device_register(
 						subsys_np,
+						0,
 						cdev_instances[idx].cdev_name,
 						&cdev_instances[idx],
 						&userspace_cdev_ops);

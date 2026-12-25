@@ -265,40 +265,8 @@ static int msm_msi_domain_prepare(struct irq_domain *domain, struct device *dev,
 	return 0;
 }
 
-/*
- * 6.12: msi_finish was replaced by msi_post_free, which is invoked both
- * after a failed allocation (via msi_domain_free_irqs()) and when the
- * interrupts are freed.
- */
-static void msm_msi_domain_post_free(struct irq_domain *domain,
-				     struct device *dev)
-{
-	struct msm_msi *msi = domain->parent->host_data;
-	struct msm_msi_client *tmp, *client = NULL;
-
-	mutex_lock(&msi->mutex);
-	list_for_each_entry(tmp, &msi->clients, node) {
-		if (tmp->dev == dev) {
-			client = tmp;
-			list_del(&client->node);
-			break;
-		}
-	}
-	mutex_unlock(&msi->mutex);
-
-	if (!client)
-		return;
-
-	if ((msi->type == MSM_MSI_TYPE_QCOM) && client->msi_addr)
-		dma_unmap_resource(client->dev, client->msi_addr,
-				   PAGE_SIZE, DMA_FROM_DEVICE, 0);
-
-	devm_kfree(msi->dev, client);
-}
-
 static struct msi_domain_ops msm_msi_domain_ops = {
 	.msi_prepare = msm_msi_domain_prepare,
-	.msi_post_free = msm_msi_domain_post_free,
 };
 
 static struct msi_domain_info msm_msi_domain_info = {
@@ -441,14 +409,14 @@ static const struct irq_domain_ops msi_domain_ops = {
 
 static int msm_msi_alloc_domains(struct msm_msi *msi)
 {
-	msi->inner_domain = irq_domain_add_linear(NULL, msi->nr_virqs,
-						  &msi_domain_ops, msi);
+	msi->inner_domain = irq_domain_create_linear(of_fwnode_handle(msi->of_node), msi->nr_virqs,
+							 &msi_domain_ops, msi);
 	if (!msi->inner_domain) {
 		dev_err(msi->dev, "MSI: failed to create IRQ domain\n");
 		return -ENOMEM;
 	}
 
-	msi->msi_domain = pci_msi_create_irq_domain(
+	msi->msi_domain = msi_create_irq_domain(
 					of_fwnode_handle(msi->of_node),
 					&msm_msi_domain_info,
 					msi->inner_domain);

@@ -15,6 +15,12 @@
 
 struct device;
 
+struct gpio {
+	unsigned	gpio;
+	unsigned long	flags;
+	const char	*label;
+};
+
 /* make these flag values available regardless of GPIO kconfig options */
 #define GPIOF_IN		((1 << 0))
 #define GPIOF_OUT_INIT_LOW	((0 << 0) | (0 << 1))

@@ -1346,8 +1346,8 @@ static int llcc_perfmon_probe(struct platform_device *pdev)
 	llcc_register_event_port(llcc_priv, &trp_port_ops, EVENT_PORT_TRP);
 	llcc_register_event_port(llcc_priv, &drp_port_ops, EVENT_PORT_DRP);
 	llcc_register_event_port(llcc_priv, &pmgr_port_ops, EVENT_PORT_PMGR);
-	hrtimer_init(&llcc_priv->hrtimer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	llcc_priv->hrtimer.function = llcc_perfmon_timer_handler;
+	hrtimer_setup(&llcc_priv->hrtimer, llcc_perfmon_timer_handler, CLOCK_MONOTONIC,
+		      HRTIMER_MODE_REL);
 	llcc_priv->expires = 0;
 	offset = LLCC_COMMON_HW_INFO(llcc_priv->drv_ver);
 	llcc_bcast_read(llcc_priv, offset, &val);

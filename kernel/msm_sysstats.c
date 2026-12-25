@@ -20,8 +20,8 @@
 #include <linux/dma-resv.h>
 #include <linux/msm_kgsl.h>
 
-MODULE_IMPORT_NS(MINIDUMP);
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("MINIDUMP");
+MODULE_IMPORT_NS("DMA_BUF");
 
 struct tgid_iter {
 	unsigned int tgid;
@@ -498,7 +498,7 @@ static void sysstats_build(struct sysstats_mem *stats)
 	stats->buffer = K(i.bufferram);
 	stats->swap_used = K(i.totalswap - i.freeswap);
 	stats->swap_total = K(i.totalswap);
-	stats->vmalloc_total = K(vmalloc_nr_pages());
+	stats->vmalloc_total = K(global_node_page_state(NR_VMALLOC));
 	stats->swapcache = K(total_swapcache_pages());
 	stats->slab_reclaimable =
 		K(global_node_page_state_pages(NR_SLAB_RECLAIMABLE_B));

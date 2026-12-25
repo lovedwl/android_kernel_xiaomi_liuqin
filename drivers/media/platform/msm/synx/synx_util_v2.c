@@ -19,7 +19,6 @@ int synx_util_init_coredata(struct synx_coredata *synx_obj,
 	u64 dma_context)
 {
 	int rc = -SYNX_INVALID;
-	spinlock_t *fence_lock;
 	struct dma_fence *fence;
 	struct synx_fence_entry *entry;
 
@@ -61,25 +60,13 @@ int synx_util_init_coredata(struct synx_coredata *synx_obj,
 		dma_fence_get(fence);
 		synx_obj->fence = fence;
 	} else {
-		/*
-		 * lock and fence memory will be released in fence
-		 * release function
-		 */
-		fence_lock = kzalloc(sizeof(*fence_lock), GFP_KERNEL);
-		if (IS_ERR_OR_NULL(fence_lock)) {
-			rc = -SYNX_NOMEM;
-			goto free;
-		}
-
 		fence = kzalloc(sizeof(*fence), GFP_KERNEL);
 		if (IS_ERR_OR_NULL(fence)) {
-			kfree(fence_lock);
 			rc = -SYNX_NOMEM;
 			goto free;
 		}
 
-		spin_lock_init(fence_lock);
-		dma_fence_init(fence, ops, fence_lock, dma_context, 1);
+		dma_fence_init(fence, ops, NULL, dma_context, 1);
 
 		synx_obj->fence = fence;
 		synx_util_activate(synx_obj);
@@ -204,7 +191,7 @@ int synx_util_init_group_coredata(struct synx_coredata *synx_obj,
 		return rc;
 
 	array = dma_fence_array_create(num_objs, fences,
-				dma_context, 1, false);
+				dma_context, 1);
 	if (IS_ERR_OR_NULL(array))
 		return -SYNX_INVALID;
 
@@ -424,7 +411,7 @@ int synx_util_activate(struct synx_coredata *synx_obj)
 		return -SYNX_INVALID;
 
 	/* move synx to ACTIVE state and register cb for merged object */
-	dma_fence_enable_sw_signaling(synx_obj->fence);
+	dma_fence_enable_signaling(synx_obj->fence);
 	return 0;
 }
 
@@ -861,7 +848,7 @@ static void synx_util_destroy_map_entry_worker(
 			 * notify any cross-core clients waiting on
 			 * handle.
 			 */
-			spin_lock_irqsave(synx_obj->fence->lock, flags);
+			dma_fence_lock_irqsave(synx_obj->fence, flags);
 			if (synx_util_get_object_status_locked(synx_obj) ==
 				SYNX_STATE_ACTIVE) {
 				signal_cb->synx_obj = NULL;
@@ -874,7 +861,7 @@ static void synx_util_destroy_map_entry_worker(
 				synx_util_put_object(synx_obj);
 				synx_global_get_ref(synx_obj->global_idx);
 			}
-			spin_unlock_irqrestore(synx_obj->fence->lock, flags);
+			dma_fence_unlock_irqrestore(synx_obj->fence, flags);
 		} else if (synx_obj->map_count == 0 && signal_cb &&
 			(synx_util_get_object_status(synx_obj) ==
 			SYNX_STATE_ACTIVE)) {

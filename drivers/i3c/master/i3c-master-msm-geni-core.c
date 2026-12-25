@@ -1126,8 +1126,9 @@ static int geni_i3c_master_send_ccc_cmd
 static int geni_i3c_master_priv_xfers
 (
 	struct i3c_dev_desc *dev,
-	struct i3c_priv_xfer *xfers,
-	int nxfers
+	struct i3c_xfer *xfers,
+	int nxfers,
+	enum i3c_xfer_mode mode
 )
 {
 	struct i3c_master_controller *m = i3c_dev_get_master(dev);
@@ -1137,6 +1138,8 @@ static int geni_i3c_master_priv_xfers
 
 	if (nxfers <= 0)
 		return 0;
+	if (mode != I3C_SDR)
+		return -EOPNOTSUPP;
 
 	ret = i3c_geni_runtime_get_mutex_lock(gi3c);
 	if (ret)
@@ -1187,7 +1190,7 @@ static int geni_i3c_master_priv_xfers
 static int geni_i3c_master_i2c_xfers
 (
 	struct i2c_dev_desc *dev,
-	const struct i2c_msg *msgs,
+	struct i2c_msg *msgs,
 	int num
 )
 {
@@ -1769,7 +1772,7 @@ static const struct i3c_master_controller_ops geni_i3c_master_ops = {
 	.detach_i2c_dev = geni_i3c_master_detach_i2c_dev,
 	.supports_ccc_cmd = geni_i3c_master_supports_ccc_cmd,
 	.send_ccc_cmd = geni_i3c_master_send_ccc_cmd,
-	.priv_xfers = geni_i3c_master_priv_xfers,
+	.i3c_xfers = geni_i3c_master_priv_xfers,
 	.i2c_xfers = geni_i3c_master_i2c_xfers,
 	.enable_ibi = geni_i3c_master_enable_ibi,
 	.disable_ibi = geni_i3c_master_disable_ibi,

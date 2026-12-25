@@ -95,7 +95,7 @@ static void guestvm_unisolate_cpu(struct guestvm_loader_private *priv)
 		cpumask_clear_cpu(i, &priv->guestvm_isolated_cpus);
 	}
 
-	del_timer(&priv->guestvm_cpu_isolate_timer);
+	timer_delete(&priv->guestvm_cpu_isolate_timer);
 }
 
 static void guestvm_unisolate_work(struct work_struct *work)

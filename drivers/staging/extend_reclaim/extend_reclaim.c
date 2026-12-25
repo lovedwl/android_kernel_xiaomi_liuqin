@@ -1,6 +1,14 @@
 #include <linux/module.h>
 #include <linux/swap.h>
+#include <linux/memcontrol.h>
 #include <trace/hooks/vmscan.h>
+
+#define MEMCG_RECLAIM_MAY_SWAP (1 << 1)
+extern unsigned long try_to_free_mem_cgroup_pages(struct mem_cgroup *memcg,
+						   unsigned long nr_pages,
+						   gfp_t gfp_mask,
+						   unsigned int reclaim_options,
+						   int *swappiness);
 
 enum EXTEND_RECLAIM_TYPE {
 	EXTEND_RECLAIM_TYPE_BASE = 0,

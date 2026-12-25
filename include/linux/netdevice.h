@@ -2903,6 +2903,7 @@ void netif_napi_add_weight_locked(struct net_device *dev,
 				  struct napi_struct *napi,
 				  int (*poll)(struct napi_struct *, int),
 				  int weight);
+void init_dummy_netdev(struct net_device *dev);
 
 static inline void
 netif_napi_add_weight(struct net_device *dev, struct napi_struct *napi,

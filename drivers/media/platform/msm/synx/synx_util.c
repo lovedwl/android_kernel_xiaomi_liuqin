@@ -23,7 +23,6 @@ int synx_util_init_coredata(struct synx_coredata *synx_obj,
 	struct synx_create_params *params,
 	struct dma_fence_ops *ops)
 {
-	spinlock_t *fence_lock;
 	struct dma_fence *fence;
 
 	if (!synx_obj || !params || !ops ||
@@ -41,22 +40,11 @@ int synx_util_init_coredata(struct synx_coredata *synx_obj,
 		strscpy(synx_obj->name, params->name, sizeof(synx_obj->name));
 
 	if (!synx_util_is_external_object(synx_obj)) {
-		/*
-		 * lock and fence memory will be released in fence
-		 * release function
-		 */
-		fence_lock = kzalloc(sizeof(*fence_lock), GFP_KERNEL);
-		if (!fence_lock)
-			return -ENOMEM;
-
 		fence = kzalloc(sizeof(*fence), GFP_KERNEL);
-		if (!fence) {
-			kfree(fence_lock);
+		if (!fence)
 			return -ENOMEM;
-		}
 
-		spin_lock_init(fence_lock);
-		dma_fence_init(fence, ops, fence_lock,
+		dma_fence_init(fence, ops, NULL,
 			synx_dev->dma_context, 1);
 
 		/*
@@ -91,7 +79,7 @@ int synx_util_init_group_coredata(struct synx_coredata *synx_obj,
 		return -EINVAL;
 
 	array = dma_fence_array_create(num_objs, fences,
-				synx_dev->dma_context, 1, false);
+				synx_dev->dma_context, 1);
 	if (!array)
 		return -EINVAL;
 
@@ -263,7 +251,7 @@ int synx_util_activate(struct synx_coredata *synx_obj)
 		return 0;
 
 	/* move synx to ACTIVE state and register cb for merged object */
-	dma_fence_enable_sw_signaling(synx_obj->fence);
+	dma_fence_enable_signaling(synx_obj->fence);
 	return 0;
 }
 

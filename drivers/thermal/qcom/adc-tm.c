@@ -14,6 +14,8 @@
 #include <linux/iio/iio.h>
 #include "adc-tm.h"
 
+MODULE_IMPORT_NS("IIO_CONSUMER");
+
 static LIST_HEAD(adc_tm_device_list);
 
 static int adc_tm_get_temp(struct thermal_zone_device *tz, int *temp)

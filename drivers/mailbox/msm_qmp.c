@@ -1198,7 +1198,7 @@ static struct platform_driver qmp_mbox_driver = {
 		.of_match_table = qmp_mbox_dt_match,
 	},
 	.probe = qmp_mbox_probe,
-	.remove_new = qmp_mbox_remove,
+	.remove = qmp_mbox_remove,
 };
 module_platform_driver(qmp_mbox_driver);
 

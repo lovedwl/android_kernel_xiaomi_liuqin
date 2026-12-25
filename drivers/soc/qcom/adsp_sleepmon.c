@@ -644,7 +644,7 @@ static int adspsleepmon_worker(void *data)
 							rproc_boot(g_adspsleepmon.adsp_rproc);
 							g_adspsleepmon.audio_stats.num_sessions = 0;
 							g_adspsleepmon.audio_stats.num_lpi_sessions = 0;
-							del_timer(&adspsleep_timer);
+							timer_delete(&adspsleep_timer);
 							g_adspsleepmon.timer_pending = false;
 							memcpy(&g_adspsleepmon.backup_lpm_stats,
 							g_adspsleepmon.lpm_stats,
@@ -745,7 +745,7 @@ static int adspsleepmon_worker(void *data)
 							rproc_boot(g_adspsleepmon.adsp_rproc);
 							g_adspsleepmon.audio_stats.num_sessions = 0;
 							g_adspsleepmon.audio_stats.num_lpi_sessions = 0;
-							del_timer(&adspsleep_timer);
+							timer_delete(&adspsleep_timer);
 							g_adspsleepmon.timer_pending = false;
 							pr_err("ADSP Boot Completed\n");
 						} else {
@@ -851,7 +851,7 @@ static int adspsleepmon_device_release(struct inode *inode, struct file *fp)
 			if (num_sessions &&
 				!g_adspsleepmon.audio_stats.num_sessions &&
 				(num_sessions != num_lpi_sessions)) {
-				del_timer(&adspsleep_timer);
+				timer_delete(&adspsleep_timer);
 				g_adspsleepmon.timer_pending = false;
 			} else if (!num_sessions ||
 					(num_sessions == num_lpi_sessions)) {
@@ -1062,7 +1062,7 @@ static long adspsleepmon_device_ioctl(struct file *file,
 		if (num_sessions &&
 			!g_adspsleepmon.audio_stats.num_sessions &&
 			(num_sessions != num_lpi_sessions)) {
-			del_timer(&adspsleep_timer);
+			timer_delete(&adspsleep_timer);
 			g_adspsleepmon.timer_pending = false;
 		} else if (!num_sessions ||
 				(num_sessions == num_lpi_sessions)) {

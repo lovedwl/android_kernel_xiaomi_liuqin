@@ -182,7 +182,7 @@ static int ddr_cdev_probe(struct platform_device *pdev)
 		goto err_exit;
 	}
 
-	ddr_cdev->cdev = thermal_of_cooling_device_register(np, cdev_name,
+	ddr_cdev->cdev = thermal_of_cooling_device_register(np, 0, cdev_name,
 					ddr_cdev, &ddr_cdev_ops);
 	if (IS_ERR(ddr_cdev->cdev)) {
 		ret = PTR_ERR(ddr_cdev->cdev);

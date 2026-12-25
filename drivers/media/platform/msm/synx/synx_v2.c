@@ -63,7 +63,6 @@ const char *synx_fence_driver_name(struct dma_fence *fence)
 void synx_fence_release(struct dma_fence *fence)
 {
 	/* release the memory allocated during create */
-	kfree(fence->lock);
 	kfree(fence);
 	dprintk(SYNX_MEM, "released backing fence %pK\n", fence);
 }
@@ -474,11 +473,11 @@ static int synx_native_signal_fence(struct synx_coredata *synx_obj,
 	/* releasing reference held by signal cb */
 	synx_util_put_object(synx_obj);
 
-	spin_lock_irqsave(synx_obj->fence->lock, flags);
+	dma_fence_lock_irqsave(synx_obj->fence, flags);
 	/* check the status again acquiring lock to avoid errors */
 	if (synx_util_get_object_status_locked(synx_obj) !=
 		SYNX_STATE_ACTIVE) {
-		spin_unlock_irqrestore(synx_obj->fence->lock, flags);
+		dma_fence_unlock_irqrestore(synx_obj->fence, flags);
 		return -SYNX_ALREADY;
 	}
 
@@ -486,12 +485,8 @@ static int synx_native_signal_fence(struct synx_coredata *synx_obj,
 	if (status != SYNX_STATE_SIGNALED_SUCCESS)
 		dma_fence_set_error(synx_obj->fence, -status);
 
-	rc = dma_fence_signal_locked(synx_obj->fence);
-	if (rc)
-		dprintk(SYNX_ERR,
-			"signaling fence %pK failed=%d\n",
-			synx_obj->fence, rc);
-	spin_unlock_irqrestore(synx_obj->fence->lock, flags);
+	dma_fence_signal_locked(synx_obj->fence);
+	dma_fence_unlock_irqrestore(synx_obj->fence, flags);
 
 	return rc;
 }

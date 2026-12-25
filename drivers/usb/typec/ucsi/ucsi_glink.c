@@ -106,12 +106,12 @@ EXPORT_SYMBOL(unregister_ucsi_glink_notifier);
 static void ucsi_glink_notify_constat(struct ucsi_connector *con)
 {
 	struct ucsi_glink_constat_info info = { };
-	u8 conn_partner_type, conn_partner_flag;
+	u8 conn_partner_type;
 
-	info.partner_change = con->status.change & UCSI_CONSTAT_PARTNER_CHANGE;
-	info.connect = con->status.flags & UCSI_CONSTAT_CONNECTED;
+	info.partner_change = UCSI_CONSTAT(con, CHANGE) & UCSI_CONSTAT_PARTNER_CHANGE;
+	info.connect = UCSI_CONSTAT(con, CONNECTED);
 
-	conn_partner_type = UCSI_CONSTAT_PARTNER_TYPE(con->status.flags);
+	conn_partner_type = UCSI_CONSTAT(con, PARTNER_TYPE);
 	switch (conn_partner_type) {
 	case UCSI_CONSTAT_PARTNER_TYPE_AUDIO:
 		info.acc = TYPEC_ACCESSORY_AUDIO;
@@ -130,11 +130,10 @@ static void ucsi_glink_notify_constat(struct ucsi_connector *con)
 		break;
 	}
 
-	conn_partner_flag = UCSI_CONSTAT_PARTNER_FLAGS(con->status.flags);
-	if (conn_partner_flag & UCSI_CONSTAT_PARTNER_FLAG_USB)
+	if (UCSI_CONSTAT(con, PARTNER_FLAG_USB))
 		info.partner_usb = true;
 
-	if (conn_partner_flag & UCSI_CONSTAT_PARTNER_FLAG_ALT_MODE)
+	if (UCSI_CONSTAT(con, PARTNER_FLAG_ALT_MODE))
 		info.partner_alternate_mode = true;
 
 	raw_notifier_call_chain(&ucsi_glink_notifier, 0, &info);

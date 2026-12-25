@@ -11682,7 +11682,7 @@ EXPORT_SYMBOL(register_netdevice);
  * The setup steps dummy netdevs need which normal netdevs get by going
  * through register_netdevice().
  */
-static void init_dummy_netdev(struct net_device *dev)
+void init_dummy_netdev(struct net_device *dev)
 {
 	/* make sure we BUG if trying to hit standard
 	 * register/unregister code path
@@ -11830,6 +11830,7 @@ static struct net_device *netdev_wait_allrefs_any(struct list_head *list)
 		}
 	}
 }
+EXPORT_SYMBOL_GPL(init_dummy_netdev);
 
 /* The sequence is:
  *

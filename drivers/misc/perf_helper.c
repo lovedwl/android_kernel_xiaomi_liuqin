@@ -13,6 +13,12 @@
 #include <linux/sched/task.h>
 #include <linux/kobject.h>
 #include <linux/sysfs.h>
+#include <linux/memcontrol.h>
+
+#define MEMCG_RECLAIM_MAY_SWAP (1 << 1)
+extern unsigned long try_to_free_mem_cgroup_pages(struct mem_cgroup *memcg,
+						   unsigned long nr_pages, gfp_t gfp_mask,
+						   unsigned int reclaim_options, int *swappiness);
 
 #define MAX_RECORD_NUM		2048
 #define MAX_ONE_RECORD_SIZE	128

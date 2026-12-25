@@ -97,12 +97,8 @@ static struct scmi_gplaf_vendor_ops gplaf_proto_ops = {
 
 static int scmi_gplaf_vendor_protocol_init(const struct scmi_protocol_handle *ph)
 {
-	u32 version;
-
-	ph->xops->version_get(ph, &version);
-
 	dev_dbg(ph->dev, "GPLAF version %d.%d\n",
-		PROTOCOL_REV_MAJOR(version), PROTOCOL_REV_MINOR(version));
+		PROTOCOL_REV_MAJOR(ph->version), PROTOCOL_REV_MINOR(ph->version));
 
 	return 0;
 }

@@ -313,7 +313,7 @@ static const struct of_device_id tmecom_match_tbl[] = {
 
 static struct platform_driver tmecom_driver = {
 	.probe = tmecom_probe,
-	.remove_new = tmecom_remove,
+	.remove = tmecom_remove,
 	.driver = {
 		.name = "tmecom-qmp-client",
 		.suppress_bind_attrs = true,
