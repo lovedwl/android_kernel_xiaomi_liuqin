@@ -2437,6 +2437,109 @@
 	status = "okay";
 };
 
+/* Vendor IRIS2 video driver (msm_video.ko) on the mainline video-codec node. */
+&iris {
+	compatible = "qcom,msm-vidc", "qcom,msm-vidc-waipio", "qcom,msm-vidc-iris2";
+
+	/delete-property/ operating-points-v2;
+	/delete-property/ iommus;
+	/delete-property/ dma-coherent;
+
+	qcom,bus-range-kbps = <1000 1000 1000 15000000 1000 15000000>;
+	interconnects = <&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ACTIVE_ONLY
+			 &config_noc SLAVE_VENUS_CFG QCOM_ICC_TAG_ACTIVE_ONLY>,
+			<&mmss_noc MASTER_VIDEO QCOM_ICC_TAG_ALWAYS
+			 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>,
+			<&mmss_noc MASTER_VIDEO QCOM_ICC_TAG_ALWAYS
+			 &gem_noc SLAVE_LLCC QCOM_ICC_TAG_ALWAYS>;
+	interconnect-names = "venus-cnoc", "venus-ddr", "venus-llcc";
+
+	vidc,firmware-name = "vpu20_4v";
+	qcom,reg-presets = <0xb0088 0x00 0x11>;
+
+	resets = <&gcc GCC_VIDEO_AXI0_CLK_ARES>,
+		 <&videocc VIDEO_CC_MVS0C_CLK_ARES>;
+	reset-names = "video_axi_reset", "video_core_reset";
+
+	qcom,allowed-clock-rates = <0xe4e1bff 0x14257880 0x15d0b780 0x1a76e700>;
+	qcom,clock-configs = <0x00 0x00 0x00 0x01>;
+	qcom,proxy-clock-names = "video_ctl_axi0_clk", "core_clk",
+				 "vcodec_clk", "video_cc_mvs0_clk_src";
+	clocks = <&gcc GCC_VIDEO_AXI0_CLK>,
+		 <&videocc VIDEO_CC_MVS0C_CLK>,
+		 <&videocc VIDEO_CC_MVS0_CLK>,
+		 <&videocc VIDEO_CC_MVS0_CLK_SRC>;
+	clock-ids = <GCC_VIDEO_AXI0_CLK VIDEO_CC_MVS0C_CLK
+		     VIDEO_CC_MVS0_CLK VIDEO_CC_MVS0_CLK_SRC>;
+	clock-names = "video_ctl_axi0_clk", "core_clk",
+		      "vcodec_clk", "video_cc_mvs0_clk_src";
+
+	cache-slice-names = "vidsc0";
+	#size-cells = <1>;
+	#address-cells = <1>;
+	pas-id = <9>;
+	interrupts = <GIC_SPI 174 IRQ_TYPE_LEVEL_HIGH>;
+	status = "okay";
+
+	non_secure_cb {
+		dma-coherent;
+		virtual-addr-pool = <0x25800000 0xba800000>;
+		qcom,iommu-pagetable = "LLC";
+		qcom,iommu-faults = "non-fatal";
+		qcom,iommu-dma-addr-pool = <0x25800000 0xba800000>;
+		iommus = <&apps_smmu 0x2180 0x400>;
+		label = "venus_ns";
+		compatible = "qcom,msm-vidc,context-bank";
+	};
+
+	non_secure_pixel_cb {
+		dma-coherent;
+		virtual-addr-pool = <0x100000 0xdff00000>;
+		qcom,iommu-pagetable = "LLC";
+		qcom,iommu-faults = "non-fatal";
+		qcom,iommu-dma-addr-pool = <0x100000 0xdff00000>;
+		iommus = <&apps_smmu 0x2187 0x400>;
+		label = "venus_ns_pixel";
+		compatible = "qcom,msm-vidc,context-bank";
+	};
+
+	secure_non_pixel_cb {
+		qcom,secure-context-bank;
+		virtual-addr-pool = <0x1000000 0x24800000>;
+		qcom,iommu-vmid = <0x0b>;
+		qcom,iommu-pagetable = "LLC";
+		qcom,iommu-faults = "non-fatal";
+		qcom,iommu-dma-addr-pool = <0x1000000 0x24800000>;
+		iommus = <&apps_smmu 0x2184 0x400>;
+		label = "venus_sec_non_pixel";
+		compatible = "qcom,msm-vidc,context-bank";
+	};
+
+	secure_bitstream_cb {
+		qcom,secure-context-bank;
+		virtual-addr-pool = <0x500000 0xdfb00000>;
+		qcom,iommu-vmid = <0x09>;
+		qcom,iommu-pagetable = "LLC";
+		qcom,iommu-faults = "non-fatal";
+		qcom,iommu-dma-addr-pool = <0x500000 0xdfb00000>;
+		iommus = <&apps_smmu 0x2181 0x404>;
+		label = "venus_sec_bitstream";
+		compatible = "qcom,msm-vidc,context-bank";
+	};
+
+	secure_pixel_cb {
+		qcom,secure-context-bank;
+		virtual-addr-pool = <0x500000 0xdfb00000>;
+		qcom,iommu-vmid = <0x0a>;
+		qcom,iommu-pagetable = "LLC";
+		qcom,iommu-faults = "non-fatal";
+		qcom,iommu-dma-addr-pool = <0x500000 0xdfb00000>;
+		iommus = <&apps_smmu 0x2183 0x400>;
+		label = "venus_sec_pixel";
+		compatible = "qcom,msm-vidc,context-bank";
+	};
+};
+
 /* Camera control path: enable SM8475 CAMCC and the rear camera's CCI0. */
 &camcc {
 	compatible = "qcom,sm8475-camcc";
