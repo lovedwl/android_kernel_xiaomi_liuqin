@@ -629,13 +629,13 @@ static int __init msm_cvp_init(void)
 
 static void __exit msm_cvp_exit(void)
 {
+	platform_driver_unregister(&msm_cvp_driver);
 	cvp_dsp_device_exit();
 	kmem_cache_destroy(cvp_driver->msg_cache);
 	kmem_cache_destroy(cvp_driver->frame_cache);
 	kmem_cache_destroy(cvp_driver->buf_cache);
 	kmem_cache_destroy(cvp_driver->smem_cache);
 
-	platform_driver_unregister(&msm_cvp_driver);
 	debugfs_remove_recursive(cvp_driver->debugfs_root);
 	mutex_destroy(&cvp_driver->lock);
 	kfree(cvp_driver);

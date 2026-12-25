@@ -1730,7 +1730,7 @@ static irqreturn_t gen7_gmu_irq_handler(int irq, void *data)
 void gen7_gmu_aop_send_acd_state(struct gen7_gmu_device *gmu, bool flag)
 {
 	struct qmp_pkt msg;
-	char msg_buf[36];
+	char msg_buf[36] = {};
 	u32 size;
 	int ret;
 

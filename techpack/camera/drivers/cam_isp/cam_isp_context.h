@@ -42,7 +42,7 @@
 #define CAM_ISP_CTX_RESPONSE_TIME_THRESHOLD   100000
 
 /* Number of words for dumping isp context */
-#define CAM_ISP_CTX_DUMP_NUM_WORDS  5
+#define CAM_ISP_CTX_DUMP_NUM_WORDS  6
 
 /* Number of words for dumping isp context events*/
 #define CAM_ISP_CTX_DUMP_EVENT_NUM_WORDS  3

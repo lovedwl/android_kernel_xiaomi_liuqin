@@ -12,6 +12,7 @@
  * RWX rights, and lending/sharing/retrieving to another VM is unsupported.
  */
 #include <linux/dma-buf.h>
+#include <linux/dma-map-ops.h>
 #include <linux/firmware/qcom/qcom_scm.h>
 #include <linux/mem-buf.h>
 #include <linux/mem-buf-exporter.h>
@@ -26,12 +27,15 @@ struct mem_buf_vmperm {
 	u32 flags;
 	u32 mapcount;
 	int current_vm_perms;
+	u64 lent_vmid_bits;
 	struct mutex lock;
 	struct sg_table *sgt;
 	struct dma_buf *dmabuf;
 	mem_buf_dma_buf_destructor dtor;
 	void *dtor_data;
 };
+
+static int mem_buf_reclaim_hyp_assign(struct sg_table *sgt, u64 src_bits);
 
 static struct mem_buf_vmperm *mem_buf_vmperm_stub_alloc(struct sg_table *sgt,
 							u32 flags)
@@ -77,8 +81,27 @@ int mem_buf_vmperm_release(struct mem_buf_vmperm *vmperm)
 	if (!vmperm)
 		return 0;
 
-	if (vmperm->dtor)
+	if (vmperm->dtor) {
 		ret = vmperm->dtor(vmperm->dtor_data);
+		if (ret)
+			return ret;
+	}
+
+	mutex_lock(&vmperm->lock);
+	if (vmperm->flags & MEM_BUF_WRAPPER_FLAG_LENDSHARE) {
+		ret = mem_buf_reclaim_hyp_assign(vmperm->sgt,
+						 vmperm->lent_vmid_bits);
+		if (ret) {
+			pr_err("%s: hyp reclaim failed (%d); leaking buffer to protect HLOS\n",
+			       __func__, ret);
+			mutex_unlock(&vmperm->lock);
+			return ret;
+		}
+		vmperm->flags &= ~MEM_BUF_WRAPPER_FLAG_LENDSHARE;
+		vmperm->lent_vmid_bits = 0;
+		vmperm->current_vm_perms = PERM_READ | PERM_WRITE | PERM_EXEC;
+	}
+	mutex_unlock(&vmperm->lock);
 
 	mutex_destroy(&vmperm->lock);
 	kfree(vmperm);
@@ -265,7 +288,8 @@ EXPORT_SYMBOL(mem_buf_dma_buf_copy_vmperm);
  * back to HLOS.
  */
 static int mem_buf_lend_hyp_assign(struct sg_table *sgt,
-				   struct mem_buf_lend_kernel_arg *arg)
+				   struct mem_buf_lend_kernel_arg *arg,
+				   u64 *dst_bits_out)
 {
 	struct qcom_scm_vmperm *newvm;
 	struct scatterlist *sg;
@@ -291,6 +315,21 @@ static int mem_buf_lend_hyp_assign(struct sg_table *sgt,
 	}
 	src_bits = BIT_ULL(VMID_HLOS);
 
+	/*
+	 * Clean and invalidate CPU data caches for all original scatterlist
+	 * segments before transferring ownership away from HLOS, without
+	 * calling dma_map_sgtable() which would mutate sgt->nents.
+	 */
+	for_each_sg(sgt->sgl, sg, sgt->orig_nents, i) {
+		if (!sg->length)
+			continue;
+		arch_sync_dma_for_device(sg_phys(sg), sg->length,
+					 DMA_BIDIRECTIONAL);
+		arch_sync_dma_for_cpu(sg_phys(sg), sg->length,
+				      DMA_BIDIRECTIONAL);
+	}
+	mb();
+
 	for_each_sg(sgt->sgl, sg, sgt->orig_nents, i) {
 		if (!sg->length)
 			continue;
@@ -311,6 +350,7 @@ static int mem_buf_lend_hyp_assign(struct sg_table *sgt,
 			.vmid = VMID_HLOS,
 			.perm = PERM_READ | PERM_WRITE | PERM_EXEC,
 		};
+		bool rb_failed = false;
 		int rb_ret;
 
 		for_each_sg(sgt->sgl, sg, assigned, j) {
@@ -319,10 +359,16 @@ static int mem_buf_lend_hyp_assign(struct sg_table *sgt,
 			cur = dst_bits;
 			rb_ret = qcom_scm_assign_mem(sg_phys(sg), sg->length,
 						     &cur, &oldvm, 1);
-			if (rb_ret)
+			if (rb_ret) {
 				pr_err("%s: rollback failed for seg %d: %d\n",
 				       __func__, j, rb_ret);
+				rb_failed = true;
+			}
 		}
+		if (rb_failed)
+			ret = -EADDRNOTAVAIL;
+	} else if (!ret && dst_bits_out) {
+		*dst_bits_out = dst_bits;
 	}
 
 out_free:
@@ -330,9 +376,41 @@ out_free:
 	return ret;
 }
 
+static int mem_buf_reclaim_hyp_assign(struct sg_table *sgt, u64 src_bits)
+{
+	struct qcom_scm_vmperm hlos_vm = {
+		.vmid = VMID_HLOS,
+		.perm = PERM_READ | PERM_WRITE | PERM_EXEC,
+	};
+	struct scatterlist *sg;
+	u64 cur;
+	int i, ret, first_err = 0;
+
+	if (!sgt || !sgt->sgl || !sgt->orig_nents || !src_bits)
+		return -EINVAL;
+
+	for_each_sg(sgt->sgl, sg, sgt->orig_nents, i) {
+		if (!sg->length)
+			continue;
+		cur = src_bits;
+		ret = qcom_scm_assign_mem(sg_phys(sg), sg->length, &cur,
+					  &hlos_vm, 1);
+		if (ret) {
+			pr_err("%s: reclaim failed for seg %d (%pa+%u): %d\n",
+			       __func__, i, &(phys_addr_t){sg_phys(sg)},
+			       sg->length, ret);
+			if (!first_err)
+				first_err = ret;
+		}
+	}
+
+	return first_err;
+}
+
 int mem_buf_lend(struct dma_buf *dmabuf, struct mem_buf_lend_kernel_arg *arg)
 {
 	struct mem_buf_vmperm *vmperm;
+	u64 dst_bits = 0;
 	int i, ret;
 
 	if (!dmabuf || !dmabuf->ops || !arg || !arg->nr_acl_entries ||
@@ -359,17 +437,26 @@ int mem_buf_lend(struct dma_buf *dmabuf, struct mem_buf_lend_kernel_arg *arg)
 	}
 
 	mutex_lock(&vmperm->lock);
-	if (vmperm->flags & (MEM_BUF_WRAPPER_FLAG_LENDSHARE |
-			     MEM_BUF_WRAPPER_FLAG_STATIC_VM |
-			     MEM_BUF_WRAPPER_FLAG_ACCEPT)) {
+	if (vmperm->mapcount != 0 ||
+	    (vmperm->flags & (MEM_BUF_WRAPPER_FLAG_LENDSHARE |
+			      MEM_BUF_WRAPPER_FLAG_STATIC_VM |
+			      MEM_BUF_WRAPPER_FLAG_ACCEPT))) {
 		ret = -EINVAL;
 		goto unlock;
 	}
 
-	ret = mem_buf_lend_hyp_assign(vmperm->sgt, arg);
+	ret = mem_buf_lend_hyp_assign(vmperm->sgt, arg, &dst_bits);
 	if (!ret) {
 		vmperm->flags |= MEM_BUF_WRAPPER_FLAG_LENDSHARE;
+		vmperm->lent_vmid_bits = dst_bits;
 		vmperm->current_vm_perms = 0; /* HLOS no longer owns it */
+	} else if (ret == -EADDRNOTAVAIL) {
+		/*
+		 * Partial rollback failed: pin the dma_buf so un-reclaimed
+		 * non-HLOS pages are never freed back to HLOS.
+		 */
+		get_dma_buf(vmperm->dmabuf);
+		vmperm->current_vm_perms = 0;
 	}
 unlock:
 	mutex_unlock(&vmperm->lock);
@@ -391,7 +478,31 @@ EXPORT_SYMBOL(mem_buf_retrieve);
 
 int mem_buf_reclaim(struct dma_buf *dmabuf)
 {
-	return -EOPNOTSUPP;
+	struct mem_buf_vmperm *vmperm;
+	int ret;
+
+	if (!dmabuf || !dmabuf->ops)
+		return -EINVAL;
+
+	vmperm = to_mem_buf_vmperm(dmabuf);
+	if (IS_ERR(vmperm))
+		return PTR_ERR(vmperm);
+
+	mutex_lock(&vmperm->lock);
+	if (!(vmperm->flags & MEM_BUF_WRAPPER_FLAG_LENDSHARE)) {
+		ret = -EINVAL;
+		goto unlock;
+	}
+
+	ret = mem_buf_reclaim_hyp_assign(vmperm->sgt, vmperm->lent_vmid_bits);
+	if (!ret) {
+		vmperm->flags &= ~MEM_BUF_WRAPPER_FLAG_LENDSHARE;
+		vmperm->lent_vmid_bits = 0;
+		vmperm->current_vm_perms = PERM_READ | PERM_WRITE | PERM_EXEC;
+	}
+unlock:
+	mutex_unlock(&vmperm->lock);
+	return ret;
 }
 EXPORT_SYMBOL(mem_buf_reclaim);
 

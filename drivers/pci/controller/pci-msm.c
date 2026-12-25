@@ -3058,9 +3058,9 @@ static void msm_pcie_vreg_deinit_analog_rails(struct msm_pcie_dev_t *dev)
 	}
 }
 
-static void msm_pcie_vreg_init_analog_rails(struct msm_pcie_dev_t *dev)
+static int msm_pcie_vreg_init_analog_rails(struct msm_pcie_dev_t *dev)
 {
-	int i, rc;
+	int i, rc = 0;
 
 	for (i = 0; i < MSM_PCIE_MAX_VREG; i++) {
 		if (!dev->vreg[i].hdl)
@@ -3068,11 +3068,22 @@ static void msm_pcie_vreg_init_analog_rails(struct msm_pcie_dev_t *dev)
 		if (!strcmp(dev->vreg[i].name, "vreg-3p3"))
 			continue;
 		rc = regulator_enable(dev->vreg[i].hdl);
-		if (rc)
+		if (rc) {
 			PCIE_ERR(dev,
 				 "PCIe: RC%d can't enable regulator %s: %d\n",
 				 dev->rc_idx, dev->vreg[i].name, rc);
+			while (i--) {
+				if (!dev->vreg[i].hdl)
+					continue;
+				if (!strcmp(dev->vreg[i].name, "vreg-3p3"))
+					continue;
+				regulator_disable(dev->vreg[i].hdl);
+			}
+			return rc;
+		}
 	}
+
+	return 0;
 }
 
 static int msm_pcie_clk_init(struct msm_pcie_dev_t *dev)
@@ -7240,8 +7251,10 @@ static int msm_pcie_pm_suspend_noirq(struct device *dev)
 	PCIE_DBG(pcie_dev, "RC%d: entry\n", pcie_dev->rc_idx);
 
 	mutex_lock(&pcie_dev->recovery_lock);
+	mutex_lock(&pcie_dev->setup_lock);
 
 	if (!pcie_dev->enumerated || !pcie_dev->power_on ||
+	    pcie_dev->link_status != MSM_PCIE_LINK_ENABLED ||
 	    !pcie_dev->apss_based_l1ss_sleep)
 		goto out;
 
@@ -7272,7 +7285,7 @@ static int msm_pcie_pm_suspend_noirq(struct device *dev)
 	pcie_dev->cfg_access = false;
 	spin_unlock_irqrestore(&pcie_dev->cfg_lock, pcie_dev->irqsave_flags);
 
-	if (!pcie_dev->lpi_enable)
+	if (!pcie_dev->lpi_enable && pcie_dev->dev)
 		msm_msi_config_access(dev_get_msi_domain(&pcie_dev->dev->dev),
 				      false);
 
@@ -7307,6 +7320,7 @@ static int msm_pcie_pm_suspend_noirq(struct device *dev)
 	msm_pcie_vreg_deinit_analog_rails(pcie_dev);
 
 out:
+	mutex_unlock(&pcie_dev->setup_lock);
 	mutex_unlock(&pcie_dev->recovery_lock);
 	PCIE_DBG(pcie_dev, "RC%d: exit\n", pcie_dev->rc_idx);
 	return 0;
@@ -7325,19 +7339,21 @@ static int msm_pcie_pm_resume_noirq(struct device *dev)
 	PCIE_DBG(pcie_dev, "RC%d: entry\n", pcie_dev->rc_idx);
 
 	mutex_lock(&pcie_dev->recovery_lock);
+	mutex_lock(&pcie_dev->setup_lock);
 
 	if (!pcie_dev->enumerated || pcie_dev->power_on ||
 	    !pcie_dev->apss_based_l1ss_sleep || !pcie_dev->l1ss_pm_suspended)
 		goto out;
 
-	msm_pcie_vreg_init_analog_rails(pcie_dev);
+	ret = msm_pcie_vreg_init_analog_rails(pcie_dev);
+	if (ret)
+		goto out;
 
 	ret = regulator_enable(pcie_dev->gdsc);
 	if (ret) {
 		PCIE_ERR(pcie_dev, "PCIe: RC%d: fail to enable GDSC-CORE (%d)\n",
 			 pcie_dev->rc_idx, ret);
-		msm_pcie_vreg_deinit_analog_rails(pcie_dev);
-		goto out;
+		goto err_gdsc;
 	}
 
 	if (pcie_dev->pipe_clk_mux && pcie_dev->pipe_clk_ext_src)
@@ -7353,24 +7369,40 @@ static int msm_pcie_pm_resume_noirq(struct device *dev)
 			PCIE_ERR(pcie_dev,
 				 "PCIe: RC%d: failed to set ICC path vote. ret %d\n",
 				 pcie_dev->rc_idx, ret);
-			regulator_disable(pcie_dev->gdsc);
-			msm_pcie_vreg_deinit_analog_rails(pcie_dev);
-			goto out;
+			goto err_icc;
 		}
 	}
 
 	clk_info = pcie_dev->clk;
 	for (i = 0; i < MSM_PCIE_MAX_CLK; i++, clk_info++) {
-		if (clk_info->hdl) {
-			clk_prepare(clk_info->hdl);
-			clk_enable(clk_info->hdl);
+		if (!clk_info->hdl)
+			continue;
+		ret = clk_prepare_enable(clk_info->hdl);
+		if (ret) {
+			PCIE_ERR(pcie_dev,
+				 "PCIe: RC%d: failed to enable clk %s (%d)\n",
+				 pcie_dev->rc_idx, clk_info->name, ret);
+			while (i--) {
+				if (pcie_dev->clk[i].hdl)
+					clk_disable_unprepare(pcie_dev->clk[i].hdl);
+			}
+			goto err_clk;
 		}
 	}
 	clk_info = pcie_dev->pipeclk;
 	for (i = 0; i < MSM_PCIE_MAX_PIPE_CLK; i++, clk_info++) {
-		if (clk_info->hdl) {
-			clk_prepare(clk_info->hdl);
-			clk_enable(clk_info->hdl);
+		if (!clk_info->hdl)
+			continue;
+		ret = clk_prepare_enable(clk_info->hdl);
+		if (ret) {
+			PCIE_ERR(pcie_dev,
+				 "PCIe: RC%d: failed to enable pipe clk %s (%d)\n",
+				 pcie_dev->rc_idx, clk_info->name, ret);
+			while (i--) {
+				if (pcie_dev->pipeclk[i].hdl)
+					clk_disable_unprepare(pcie_dev->pipeclk[i].hdl);
+			}
+			goto err_pipeclk;
 		}
 	}
 
@@ -7404,11 +7436,31 @@ static int msm_pcie_pm_resume_noirq(struct device *dev)
 	pcie_dev->cfg_access = true;
 	spin_unlock_irqrestore(&pcie_dev->cfg_lock, pcie_dev->irqsave_flags);
 
-	if (!pcie_dev->lpi_enable)
+	if (!pcie_dev->lpi_enable && pcie_dev->dev)
 		msm_msi_config_access(dev_get_msi_domain(&pcie_dev->dev->dev),
 				      true);
 
+	goto out;
+
+err_pipeclk:
+	for (i = MSM_PCIE_MAX_CLK - 1; i >= 0; i--) {
+		if (pcie_dev->clk[i].hdl)
+			clk_disable_unprepare(pcie_dev->clk[i].hdl);
+	}
+err_clk:
+	if (pcie_dev->icc_path)
+		icc_set_bw(pcie_dev->icc_path, 0, 0);
+err_icc:
+	if (pcie_dev->pipe_clk_mux && pcie_dev->ref_clk_src)
+		clk_set_parent(pcie_dev->pipe_clk_mux, pcie_dev->ref_clk_src);
+	if (pcie_dev->phy_aux_clk_mux && pcie_dev->ref_clk_src)
+		clk_set_parent(pcie_dev->phy_aux_clk_mux,
+			       pcie_dev->ref_clk_src);
+	regulator_disable(pcie_dev->gdsc);
+err_gdsc:
+	msm_pcie_vreg_deinit_analog_rails(pcie_dev);
 out:
+	mutex_unlock(&pcie_dev->setup_lock);
 	mutex_unlock(&pcie_dev->recovery_lock);
 	PCIE_DBG(pcie_dev, "RC%d: exit\n", pcie_dev->rc_idx);
 	return ret;

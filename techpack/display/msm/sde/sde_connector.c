@@ -1203,6 +1203,23 @@ void sde_connector_destroy(struct drm_connector *connector)
 	/* cancel if any pending esd work */
 	sde_connector_schedule_status_work(connector, false);
 
+	if (c_conn->connector_type == DRM_MODE_CONNECTOR_DSI &&
+			c_conn->display) {
+		struct dsi_display *display = c_conn->display;
+		struct dsi_panel *panel = display->panel;
+
+		if (panel) {
+			if (panel->esd_err_irq > 0) {
+				free_irq(panel->esd_err_irq, c_conn);
+				panel->esd_err_irq = -1;
+			}
+			if (panel->esd_err_irq_second > 0) {
+				free_irq(panel->esd_err_irq_second, c_conn);
+				panel->esd_err_irq_second = -1;
+			}
+		}
+	}
+
 	if (c_conn->ops.pre_destroy)
 		c_conn->ops.pre_destroy(connector, c_conn->display);
 
@@ -2762,6 +2779,7 @@ static irqreturn_t sde_connector_esd_err_irq_handler(int irq, void *data)
 	struct sde_connector *c_conn = data;
 	struct dsi_display *display;
 	struct dsi_panel *panel;
+	bool report_dead = false;
 
 	if (!c_conn || !c_conn->display)
 		return IRQ_HANDLED;
@@ -2778,19 +2796,23 @@ static irqreturn_t sde_connector_esd_err_irq_handler(int irq, void *data)
 	 * panel recovery loop.  We are in the threaded handler: use the
 	 * non-sync variant to match stock and avoid waiting on ourselves.
 	 */
+	dsi_panel_acquire_panel_lock(panel);
 	if (panel->esd_err_irq_enabled) {
+		panel->esd_err_irq_enabled = false;
 		if (panel->esd_err_irq > 0)
 			disable_irq_nosync(panel->esd_err_irq);
 		if (panel->esd_err_irq_second > 0)
 			disable_irq_nosync(panel->esd_err_irq_second);
-		panel->esd_err_irq_enabled = false;
 	}
 
-	if (!panel->panel_initialized)
+	if (panel->panel_initialized &&
+			!atomic_xchg(&panel->esd_recovery_pending, 1))
+		report_dead = true;
+	dsi_panel_release_panel_lock(panel);
+
+	if (!report_dead)
 		return IRQ_HANDLED;
-	if (atomic_read(&panel->esd_recovery_pending))
-		return IRQ_HANDLED;
-	atomic_set(&panel->esd_recovery_pending, 1);
+
 	SDE_ERROR("esd err irq triggered, report PANEL_DEAD\n");
 	_sde_connector_report_panel_dead(c_conn, false);
 	return IRQ_HANDLED;
@@ -2812,27 +2834,25 @@ void sde_connector_register_esd_irq(struct sde_connector *c_conn)
 	if (panel->esd_err_irq > 0) {
 		rc = request_threaded_irq(panel->esd_err_irq, NULL,
 				sde_connector_esd_err_irq_handler,
-				panel->esd_err_irq_flags,
+				panel->esd_err_irq_flags | IRQF_NO_AUTOEN |
+				IRQF_ONESHOT,
 				"esd_err_irq", c_conn);
 		if (rc) {
 			SDE_ERROR("failed to register esd err irq %d, rc=%d\n",
 					panel->esd_err_irq, rc);
 			panel->esd_err_irq = -1;
-		} else {
-			disable_irq(panel->esd_err_irq);
 		}
 	}
 	if (panel->esd_err_irq_second > 0) {
 		rc = request_threaded_irq(panel->esd_err_irq_second, NULL,
 				sde_connector_esd_err_irq_handler,
-				panel->esd_err_irq_flags_second,
+				panel->esd_err_irq_flags_second |
+				IRQF_NO_AUTOEN | IRQF_ONESHOT,
 				"esd_err_irq_second", c_conn);
 		if (rc) {
 			SDE_ERROR("failed to register esd err irq second %d, rc=%d\n",
 					panel->esd_err_irq_second, rc);
 			panel->esd_err_irq_second = -1;
-		} else {
-			disable_irq(panel->esd_err_irq_second);
 		}
 	}
 }

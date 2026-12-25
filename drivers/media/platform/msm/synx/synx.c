@@ -232,13 +232,15 @@ int synx_signal_core(struct synx_coredata *synx_obj,
 				memset(&synx_obj->bound_synxs[i], 0,
 					sizeof(struct synx_bind_desc));
 				/* clear the hash table entry */
-				entry = synx_util_release_data(ext_sync_id, type);
-				if (entry && type == SYNX_TYPE_CSL) {
-					kref_put(&entry->refcount,
-						 synx_util_destroy_data);
-				} else {
-					pr_err("missing hash entry for %d in cb\n",
-						ext_sync_id);
+				if (type == SYNX_TYPE_CSL) {
+					entry = synx_util_release_data(ext_sync_id, type);
+					if (entry) {
+						kref_put(&entry->refcount,
+							 synx_util_destroy_data);
+					} else {
+						pr_err("missing hash entry for %d in cb\n",
+							ext_sync_id);
+					}
 				}
 				continue;
 			}
@@ -264,12 +266,14 @@ int synx_signal_core(struct synx_coredata *synx_obj,
 		}
 
 		/* clear the hash table entry */
-		entry = synx_util_release_data(sync_id, type);
-		if (entry && type == SYNX_TYPE_CSL) {
-			kref_put(&entry->refcount,
-				 synx_util_destroy_data);
-		} else {
-			pr_err("missing hash entry for id %d\n", sync_id);
+		if (type == SYNX_TYPE_CSL) {
+			entry = synx_util_release_data(sync_id, type);
+			if (entry) {
+				kref_put(&entry->refcount,
+					 synx_util_destroy_data);
+			} else {
+				pr_err("missing hash entry for id %d\n", sync_id);
+			}
 		}
 
 		/*

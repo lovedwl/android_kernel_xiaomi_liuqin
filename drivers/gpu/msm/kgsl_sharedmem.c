@@ -646,8 +646,14 @@ static int kgsl_hyp_assign_table(struct sg_table *sgt,
 
 	/* Roll back already-assigned segments on partial failure. */
 	if (ret && assigned > 0) {
+		bool rollback_failed = false;
+
 		oldvm = kcalloc(source_nelems, sizeof(*oldvm), GFP_KERNEL);
-		if (oldvm) {
+		if (!oldvm) {
+			pr_err("kgsl: hyp_assign rollback alloc failed (%d segments)\n",
+			       assigned);
+			rollback_failed = true;
+		} else {
 			for (j = 0; j < source_nelems; j++) {
 				oldvm[j].vmid = source_vm_list[j];
 				oldvm[j].perm = source_vm_list[j] == VMID_HLOS ?
@@ -656,14 +662,24 @@ static int kgsl_hyp_assign_table(struct sg_table *sgt,
 			}
 			for_each_sg(sgt->sgl, sg, assigned, j) {
 				u64 cur = dst_bits;
+				int rb_ret;
 
 				if (!sg->length)
 					continue;
-				qcom_scm_assign_mem(sg_phys(sg), sg->length,
-						    &cur, oldvm, source_nelems);
+				rb_ret = qcom_scm_assign_mem(sg_phys(sg),
+							     sg->length, &cur,
+							     oldvm,
+							     source_nelems);
+				if (rb_ret) {
+					pr_err("kgsl: hyp_assign rollback failed at seg %d/%d: %d\n",
+					       j, assigned, rb_ret);
+					rollback_failed = true;
+				}
 			}
 		}
 		kfree(oldvm);
+		if (rollback_failed)
+			ret = -EADDRNOTAVAIL;
 	}
 
 out_free:
@@ -919,6 +935,7 @@ void kgsl_free_secure_page(struct page *page)
 {
 	struct sg_table sgt;
 	struct scatterlist sgl;
+	int ret;
 
 	if (!page)
 		return;
@@ -929,7 +946,12 @@ void kgsl_free_secure_page(struct page *page)
 	sg_init_table(&sgl, 1);
 	sg_set_page(&sgl, page, PAGE_SIZE, 0);
 
-	unlock_sgt(&sgt);
+	ret = unlock_sgt(&sgt);
+	if (ret) {
+		pr_err("kgsl: secure page unlock failed: ret: %d\n", ret);
+		return;
+	}
+
 	__free_page(page);
 }
 
@@ -1618,16 +1640,18 @@ static int kgsl_alloc_secure_pages(struct kgsl_device *device,
 	/* Now that we've moved to a sg table don't need the pages anymore */
 	kvfree(pages);
 
+	memdesc->sgt = sgt;
+
 	ret = lock_sgt(sgt, size);
 	if (ret) {
 		if (ret != -EADDRNOTAVAIL)
 			kgsl_free_pages_from_sgt(memdesc);
+		memdesc->sgt = NULL;
 		sg_free_table(sgt);
 		kfree(sgt);
 		return ret;
 	}
 
-	memdesc->sgt = sgt;
 	memdesc->size = size;
 
 	KGSL_STATS_ADD(size, &kgsl_driver.stats.secure,
@@ -1725,6 +1749,9 @@ static int kgsl_alloc_contiguous(struct kgsl_device *device,
 static int kgsl_allocate_secure(struct kgsl_device *device,
 		struct kgsl_memdesc *memdesc, u64 size, u64 flags, u32 priv)
 {
+	if (!kgsl_mmu_is_secured(&device->mmu))
+		return -ENODEV;
+
 	return kgsl_alloc_secure_pages(device, memdesc, size, flags, priv);
 }
 #else

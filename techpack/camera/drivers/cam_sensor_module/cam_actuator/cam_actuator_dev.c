@@ -225,6 +225,7 @@ static int cam_actuator_i2c_component_bind(struct device *dev,
 
 	for (i = 0; i < MAX_PER_FRAME_ARRAY; i++)
 		INIT_LIST_HEAD(&(a_ctrl->i2c_data.per_frame[i].list_head));
+	INIT_LIST_HEAD(&(a_ctrl->parklens.settings.list_head));
 
 	a_ctrl->bridge_intf.device_hdl = -1;
 	a_ctrl->bridge_intf.link_hdl = -1;
@@ -408,6 +409,7 @@ static int cam_actuator_platform_component_bind(struct device *dev,
 
 	for (i = 0; i < MAX_PER_FRAME_ARRAY; i++)
 		INIT_LIST_HEAD(&(a_ctrl->i2c_data.per_frame[i].list_head));
+	INIT_LIST_HEAD(&(a_ctrl->parklens.settings.list_head));
 
 	rc = cam_actuator_parse_dt(a_ctrl, &(pdev->dev));
 	if (rc < 0) {

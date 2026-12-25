@@ -6,6 +6,7 @@
 
 #include <linux/module.h>
 #include <linux/kthread.h>
+#include <linux/sched/task.h>
 #include <cam_sensor_cmn_header.h>
 #include "cam_actuator_core.h"
 #include "cam_sensor_util.h"
@@ -296,9 +297,6 @@ static int init_parklens_info(struct cam_actuator_ctrl_t *a_ctrl)
 	if (!a_ctrl)
 		return -EINVAL;
 
-	INIT_LIST_HEAD(&a_ctrl->parklens.settings.list_head);
-	a_ctrl->parklens.settings.is_settings_valid = 0;
-	a_ctrl->parklens.settings.request_id = 0;
 	a_ctrl->parklens.stop_opcode = 0;
 	a_ctrl->parklens.step_result = 0;
 	init_waitqueue_head(&a_ctrl->parklens.wait_queue);
@@ -316,6 +314,7 @@ static int deinit_parklens_info(struct cam_actuator_ctrl_t *a_ctrl)
 	if (a_ctrl->parklens.state != 1)
 		return -EINVAL;
 
+	delete_request(&a_ctrl->parklens.settings);
 	a_ctrl->parklens.state = 0;
 	a_ctrl->parklens.stop_opcode = 0;
 	a_ctrl->parklens.step_result = 0;
@@ -331,7 +330,7 @@ static int is_parklens_power_down(struct cam_actuator_ctrl_t *a_ctrl)
 	if (a_ctrl->parklens.state == 2)
 		return 1;
 	if (a_ctrl->parklens.state == 1)
-		return a_ctrl->parklens.step_result > 2;
+		return a_ctrl->parklens.step_result == 2;
 	return 0;
 }
 
@@ -344,6 +343,12 @@ static int parklens_thread_func(void *arg)
 	while (!kthread_should_stop()) {
 		if (a_ctrl->parklens.stop_opcode)
 			break;
+		mutex_lock(&a_ctrl->actuator_mutex);
+		if (a_ctrl->parklens.stop_opcode || kthread_should_stop()) {
+			delete_request(&a_ctrl->parklens.settings);
+			mutex_unlock(&a_ctrl->actuator_mutex);
+			break;
+		}
 		if (a_ctrl->parklens.settings.is_settings_valid) {
 			rc = cam_actuator_apply_settings(a_ctrl,
 					&a_ctrl->parklens.settings);
@@ -351,24 +356,32 @@ static int parklens_thread_func(void *arg)
 				CAM_ERR(CAM_ACTUATOR,
 					"parklens settings apply failed rc %d", rc);
 				a_ctrl->parklens.step_result = 5;
+				delete_request(&a_ctrl->parklens.settings);
+				mutex_unlock(&a_ctrl->actuator_mutex);
 				break;
 			}
 			rc = cam_actuator_power_down(a_ctrl);
 			a_ctrl->parklens.step_result = rc < 0 ? 6 : 2;
 			delete_request(&a_ctrl->parklens.settings);
+			mutex_unlock(&a_ctrl->actuator_mutex);
 			break;
 		}
+		mutex_unlock(&a_ctrl->actuator_mutex);
 		wait_event_interruptible_timeout(a_ctrl->parklens.wait_queue,
 			a_ctrl->parklens.stop_opcode ||
 			a_ctrl->parklens.settings.is_settings_valid ||
 			kthread_should_stop(), msecs_to_jiffies(10));
 	}
-	complete(&a_ctrl->parklens.stop_event);
+	mutex_lock(&a_ctrl->actuator_mutex);
+	delete_request(&a_ctrl->parklens.settings);
+	mutex_unlock(&a_ctrl->actuator_mutex);
+	complete_all(&a_ctrl->parklens.stop_event);
 	return 0;
 }
 
 static int parklens_thread_trigger(struct cam_actuator_ctrl_t *a_ctrl)
 {
+	struct task_struct *thread;
 	int rc;
 
 	if (!a_ctrl)
@@ -380,20 +393,26 @@ static int parklens_thread_trigger(struct cam_actuator_ctrl_t *a_ctrl)
 	a_ctrl->parklens.stop_opcode = 0;
 	a_ctrl->parklens.step_result = 0;
 	a_ctrl->parklens.state = 2;
-	a_ctrl->parklens.thread = kthread_run(parklens_thread_func, a_ctrl,
-						"parklens-thread");
-	if (IS_ERR(a_ctrl->parklens.thread)) {
-		rc = PTR_ERR(a_ctrl->parklens.thread);
+	thread = kthread_create(parklens_thread_func, a_ctrl,
+				"parklens-thread");
+	if (IS_ERR(thread)) {
+		rc = PTR_ERR(thread);
 		a_ctrl->parklens.thread = NULL;
 		a_ctrl->parklens.state = 1;
+		delete_request(&a_ctrl->parklens.settings);
 		return rc;
 	}
+	get_task_struct(thread);
+	a_ctrl->parklens.thread = thread;
+	wake_up_process(thread);
 	return 0;
 }
 
 static int parklens_thread_stop(struct cam_actuator_ctrl_t *a_ctrl,
 	int opcode)
 {
+	struct task_struct *thread;
+
 	if (!a_ctrl)
 		return -EINVAL;
 	if (a_ctrl->parklens.state != 2)
@@ -401,12 +420,22 @@ static int parklens_thread_stop(struct cam_actuator_ctrl_t *a_ctrl,
 
 	if (!a_ctrl->parklens.stop_opcode)
 		a_ctrl->parklens.stop_opcode = opcode ? opcode : 2;
+	thread = a_ctrl->parklens.thread;
+	a_ctrl->parklens.thread = NULL;
 	wake_up_interruptible(&a_ctrl->parklens.wait_queue);
-	if (a_ctrl->parklens.thread) {
-		kthread_stop(a_ctrl->parklens.thread);
-		a_ctrl->parklens.thread = NULL;
+	if (thread) {
+		mutex_unlock(&a_ctrl->actuator_mutex);
+		kthread_stop(thread);
+		put_task_struct(thread);
+		mutex_lock(&a_ctrl->actuator_mutex);
+	} else {
+		mutex_unlock(&a_ctrl->actuator_mutex);
+		wait_for_completion(&a_ctrl->parklens.stop_event);
+		mutex_lock(&a_ctrl->actuator_mutex);
 	}
-	a_ctrl->parklens.state = 1;
+	delete_request(&a_ctrl->parklens.settings);
+	if (a_ctrl->parklens.state == 2)
+		a_ctrl->parklens.state = 1;
 	return 0;
 }
 
@@ -628,14 +657,16 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 	if (csl_packet->header.request_id > a_ctrl->last_flush_req)
 		a_ctrl->last_flush_req = 0;
 
-	offset = (uint32_t *)&csl_packet->payload_flex;
-	offset += (csl_packet->cmd_buf_offset / sizeof(uint32_t));
-	cmd_desc = (struct cam_cmd_buf_desc *)(offset);
-	rc = cam_packet_util_validate_cmd_desc(cmd_desc);
-	if (rc) {
-		CAM_ERR(CAM_ACTUATOR, "Invalid cmd desc ret: %d", rc);
-		cam_mem_put_cpu_buf(config.packet_handle);
-		return rc;
+	if (csl_packet->num_cmd_buf) {
+		offset = (uint32_t *)&csl_packet->payload_flex;
+		offset += (csl_packet->cmd_buf_offset / sizeof(uint32_t));
+		cmd_desc = (struct cam_cmd_buf_desc *)(offset);
+		rc = cam_packet_util_validate_cmd_desc(cmd_desc);
+		if (rc) {
+			CAM_ERR(CAM_ACTUATOR, "Invalid cmd desc ret: %d", rc);
+			cam_mem_put_cpu_buf(config.packet_handle);
+			return rc;
+		}
 	}
 
 	switch (csl_packet->header.op_code & 0xFFFFFF) {
@@ -862,6 +893,12 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 		struct cam_buf_io_cfg *io_cfg;
 		struct i2c_settings_array i2c_read_settings;
 
+		if (!csl_packet->num_cmd_buf) {
+			CAM_ERR(CAM_ACTUATOR, "Invalid num_cmd_buffer = %d",
+				csl_packet->num_cmd_buf);
+			rc = -EINVAL;
+			goto end;
+		}
 		if (a_ctrl->cam_act_state < CAM_ACTUATOR_CONFIG) {
 			rc = -EINVAL;
 			CAM_WARN(CAM_ACTUATOR,
@@ -918,6 +955,12 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 		break;
 		}
 	case CAM_ACTUATOR_PACKET_OPCODE_PARKLENS: {
+		if (!csl_packet->num_cmd_buf) {
+			CAM_ERR(CAM_ACTUATOR, "Invalid num_cmd_buffer = %d",
+				csl_packet->num_cmd_buf);
+			rc = -EINVAL;
+			goto end;
+		}
 		if (a_ctrl->parklens.state ||
 			a_ctrl->cam_act_state <= CAM_ACTUATOR_ACQUIRE) {
 			CAM_WARN(CAM_ACTUATOR,
@@ -963,16 +1006,21 @@ void cam_actuator_shutdown(struct cam_actuator_ctrl_t *a_ctrl)
 	struct cam_sensor_power_ctrl_t *power_info =
 		&soc_private->power_info;
 
-	if (a_ctrl->cam_act_state == CAM_ACTUATOR_INIT)
-		return;
-
 	if (a_ctrl->parklens.state == 2)
 		parklens_thread_stop(a_ctrl, 2);
 
+	if (a_ctrl->cam_act_state == CAM_ACTUATOR_INIT) {
+		if (a_ctrl->parklens.state == 1)
+			deinit_parklens_info(a_ctrl);
+		return;
+	}
+
 	if (a_ctrl->cam_act_state >= CAM_ACTUATOR_CONFIG) {
-		rc = cam_actuator_power_down(a_ctrl);
-		if (rc < 0)
-			CAM_ERR(CAM_ACTUATOR, "Actuator Power down failed");
+		if (!is_parklens_power_down(a_ctrl)) {
+			rc = cam_actuator_power_down(a_ctrl);
+			if (rc < 0)
+				CAM_ERR(CAM_ACTUATOR, "Actuator Power down failed");
+		}
 		a_ctrl->cam_act_state = CAM_ACTUATOR_ACQUIRE;
 	}
 
@@ -1090,9 +1138,20 @@ int32_t cam_actuator_driver_cmd(struct cam_actuator_ctrl_t *a_ctrl,
 			goto release_mutex;
 		}
 
+		if (a_ctrl->parklens.state == 2)
+			parklens_thread_stop(a_ctrl, 2);
+
+		if (a_ctrl->bridge_intf.device_hdl == -1) {
+			CAM_ERR(CAM_ACTUATOR, "link hdl: %d device hdl: %d",
+				a_ctrl->bridge_intf.device_hdl,
+				a_ctrl->bridge_intf.link_hdl);
+			rc = -EINVAL;
+			goto release_mutex;
+		}
+
 		if (a_ctrl->cam_act_state == CAM_ACTUATOR_CONFIG) {
-				if (!is_parklens_power_down(a_ctrl))
-					rc = cam_actuator_power_down(a_ctrl);
+			if (!is_parklens_power_down(a_ctrl))
+				rc = cam_actuator_power_down(a_ctrl);
 			if (rc < 0) {
 				CAM_ERR(CAM_ACTUATOR,
 					"Actuator Power Down Failed");
@@ -1117,6 +1176,8 @@ int32_t cam_actuator_driver_cmd(struct cam_actuator_ctrl_t *a_ctrl,
 		a_ctrl->bridge_intf.session_hdl = -1;
 		a_ctrl->cam_act_state = CAM_ACTUATOR_INIT;
 		a_ctrl->last_flush_req = 0;
+		if (a_ctrl->parklens.state == 1)
+			deinit_parklens_info(a_ctrl);
 		kfree(power_info->power_setting);
 		kfree(power_info->power_down_setting);
 		power_info->power_setting = NULL;

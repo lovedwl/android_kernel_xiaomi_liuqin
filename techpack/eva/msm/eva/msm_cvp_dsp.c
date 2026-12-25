@@ -5,6 +5,7 @@
  */
 #include <linux/module.h>
 #include <linux/rpmsg.h>
+#include <linux/sched/task.h>
 #include <linux/of_platform.h>
 #include <linux/of_fdt.h>
 #include <linux/firmware/qcom/qcom_scm.h>
@@ -15,8 +16,8 @@
 #include "cvp_dump.h"
 
 struct cvp_dsp_apps gfa_cv;
-static int hlosVM[HLOS_VM_NUM] = {VMID_HLOS};
-static int dspVM[DSP_VM_NUM] = {VMID_HLOS, VMID_CDSP_Q6};
+static u32 hlosVM[HLOS_VM_NUM] = {VMID_HLOS};
+static u32 dspVM[DSP_VM_NUM] = {VMID_HLOS, VMID_CDSP_Q6};
 static int dspVMperm[DSP_VM_NUM] = { PERM_READ | PERM_WRITE | PERM_EXEC,
 				PERM_READ | PERM_WRITE | PERM_EXEC };
 static int hlosVMperm[HLOS_VM_NUM] = { PERM_READ | PERM_WRITE | PERM_EXEC };
@@ -147,7 +148,7 @@ exit:
  */
 static int cvp_hyp_assign_phys(phys_addr_t addr, u64 size,
 			       u32 *source_vmlist, int source_nelems,
-			       int *dest_vmids, int *dest_perms,
+			       u32 *dest_vmids, int *dest_perms,
 			       int dest_nelems)
 {
 	struct qcom_scm_vmperm *newvm;
@@ -1258,13 +1259,14 @@ void cvp_dsp_send_hfi_queue(void)
 	if (rc) {
 		dprintk(CVP_WARN, "%s: Send HFI Queue failed rc = %d\n",
 			__func__, rc);
-
+		cvp_hyp_assign_from_dsp();
 		goto exit;
 	}
 
 	if (rsp.ret == CPU2DSP_EUNSUPPORTED) {
 		dprintk(CVP_WARN, "%s unsupported cmd %d\n",
 			__func__, rsp.type);
+		cvp_hyp_assign_from_dsp();
 		goto exit;
 	}
 
@@ -1869,10 +1871,13 @@ static int cvp_dsp_thread(void *data)
 	}
 
 wait_dsp:
+	if (kthread_should_stop())
+		goto exit;
+
 	rc = wait_for_completion_interruptible(
 			&me->completions[CPU2DSP_MAX_CMD]);
 
-	if (me->state == DSP_INVALID)
+	if (me->state == DSP_INVALID || kthread_should_stop())
 		goto exit;
 
 	if (me->state == DSP_UNINIT)
@@ -2023,13 +2028,17 @@ int cvp_dsp_device_init(void)
 	}
 	snprintf(tname, sizeof(tname), "cvp-dsp-thread");
 	me->state = DSP_UNINIT;
-	me->dsp_thread = kthread_run(cvp_dsp_thread, me, tname);
-	if (!me->dsp_thread) {
-		dprintk(CVP_ERR, "%s create %s fail", __func__, tname);
-		rc = -ECHILD;
+	me->dsp_thread = kthread_create(cvp_dsp_thread, me, "%s", tname);
+	if (IS_ERR(me->dsp_thread)) {
+		rc = PTR_ERR(me->dsp_thread);
+		me->dsp_thread = NULL;
+		dprintk(CVP_ERR, "%s create %s fail rc=%d", __func__, tname, rc);
 		me->state = DSP_INVALID;
+		unregister_rpmsg_driver(&cvp_dsp_rpmsg_client);
 		goto register_bail;
 	}
+	get_task_struct(me->dsp_thread);
+	wake_up_process(me->dsp_thread);
 	gfa_cv_initialized = true;
 	return 0;
 
@@ -2040,23 +2049,33 @@ register_bail:
 void cvp_dsp_device_exit(void)
 {
 	struct cvp_dsp_apps *me = &gfa_cv;
+	struct task_struct *thread;
 	int i;
 
 	if (!gfa_cv_initialized)
 		return;
 	gfa_cv_initialized = false;
 
+	unregister_rpmsg_driver(&cvp_dsp_rpmsg_client);
+
 	mutex_lock(&me->tx_lock);
 	me->state = DSP_INVALID;
+	cvp_hyp_assign_from_dsp();
 	mutex_unlock(&me->tx_lock);
-
-	DEINIT_MSM_CVP_LIST(&me->fastrpc_driver_list);
 
 	for (i = 0; i <= CPU2DSP_MAX_CMD; i++)
 		complete_all(&me->completions[i]);
 
+	thread = me->dsp_thread;
+	me->dsp_thread = NULL;
+	if (thread) {
+		kthread_stop(thread);
+		put_task_struct(thread);
+	}
+
+	DEINIT_MSM_CVP_LIST(&me->fastrpc_driver_list);
+
 	mutex_destroy(&me->tx_lock);
 	mutex_destroy(&me->rx_lock);
 	mutex_destroy(&me->driver_name_lock);
-	unregister_rpmsg_driver(&cvp_dsp_rpmsg_client);
 }
