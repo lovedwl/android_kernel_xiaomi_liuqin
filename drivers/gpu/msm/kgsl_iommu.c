@@ -1446,7 +1446,7 @@ static struct kgsl_pagetable *kgsl_iommu_default_pagetable(struct kgsl_mmu *mmu)
 
 }
 
-#if IS_ENABLED(CONFIG_QCOM_SECURE_BUFFER)
+#if IS_ENABLED(CONFIG_QCOM_KGSL)
 static struct kgsl_pagetable *kgsl_iommu_secure_pagetable(struct kgsl_mmu *mmu)
 {
 	struct kgsl_iommu_pt *iommu_pt;
@@ -1571,6 +1571,11 @@ static void kgsl_iommu_detach_context(struct kgsl_iommu_context *context)
 static void kgsl_iommu_close(struct kgsl_mmu *mmu)
 {
 	struct kgsl_iommu *iommu = &mmu->iommu;
+
+	if (iommu->smmu_dev) {
+		pm_runtime_put_sync(iommu->smmu_dev);
+		iommu->smmu_dev = NULL;
+	}
 
 	/* First put away the default pagetables */
 	kgsl_mmu_putpagetable(mmu->defaultpagetable);
@@ -2503,11 +2508,15 @@ static void kgsl_iommu_check_config(struct kgsl_mmu *mmu,
 		    of_device_is_compatible(phandle, "qcom,smmu-500"))
 			mmu->subtype = KGSL_IOMMU_SMMU_V500;
 		/*
-		 * Route A bringup: use shared CB0 defaultpagetable via mainline
-		 * arm-smmu iommu_map_sg() until Gen7 CP_SMMU_TABLE_UPDATE
-		 * per-process TTBR0 switching is resolved.
+		 * Enable per-process page tables (stock semantics) whenever the
+		 * GPU SMMU is the qcom,adreno-smmu (sm8450.dtsi lists both
+		 * qcom,adreno-smmu and qcom,smmu-500 in its compatible).
+		 * NOTE: this requires arm-smmu-qcom.c to stop skipping
+		 * IO_PGTABLE_QUIRK_ARM_TTBR1 for qcom,smmu-kgsl-cb in
+		 * qcom_adreno_smmu_init_context(), otherwise
+		 * set_ttbr0_cfg() returns -EINVAL.
 		 */
-		if (0 && of_device_is_compatible(phandle, "qcom,adreno-smmu"))
+		if (of_device_is_compatible(phandle, "qcom,adreno-smmu"))
 			set_bit(KGSL_MMU_IOPGTABLE, &mmu->features);
 
 		of_node_put(phandle);
@@ -2598,8 +2607,18 @@ int kgsl_iommu_bind(struct kgsl_device *device, struct platform_device *pdev)
 	if (iommu->user_context.pdev &&
 	    iommu->user_context.pdev->dev.iommu &&
 	    iommu->user_context.pdev->dev.iommu->iommu_dev &&
-	    iommu->user_context.pdev->dev.iommu->iommu_dev->dev)
-		pm_runtime_get_sync(iommu->user_context.pdev->dev.iommu->iommu_dev->dev);
+	    iommu->user_context.pdev->dev.iommu->iommu_dev->dev) {
+		struct device *smmu_dev =
+			iommu->user_context.pdev->dev.iommu->iommu_dev->dev;
+		int pm_ret = pm_runtime_resume_and_get(smmu_dev);
+
+		if (pm_ret)
+			dev_warn(device->dev,
+				 "Unable to keep SMMU runtime-active: %d\n",
+				 pm_ret);
+		else
+			iommu->smmu_dev = smmu_dev;
+	}
 
 	/* Probe the secure pagetable (this is optional) */
 	iommu_probe_secure_context(device, node);
