@@ -3643,10 +3643,6 @@ static int dsi_panel_parse_esd_config(struct dsi_panel *panel)
 	esd_config = &panel->esd_config;
 	esd_config->status_mode = ESD_MODE_MAX;
 
-	rc = dsi_panel_parse_esd_gpio_config(panel);
-	if (rc)
-		DSI_ERR("failed to parse esd gpio config, rc=%d\n", rc);
-
 	esd_config->esd_enabled = utils->read_bool(utils->data,
 		"qcom,esd-check-enabled");
 
@@ -3680,6 +3676,17 @@ static int dsi_panel_parse_esd_config(struct dsi_panel *panel)
 		rc = -EINVAL;
 		goto error;
 	}
+
+	/*
+	 * Only arm the optional Xiaomi ESD error IRQs after the ESD mode was
+	 * accepted.  This DT has no qcom,esd-check-enabled, so esd_enabled is
+	 * false and the pins are never requested/registered (matching stock).
+	 * Parsing them unconditionally made the level-high second IRQ fire in
+	 * a tight PANEL_DEAD recovery loop.
+	 */
+	rc = dsi_panel_parse_esd_gpio_config(panel);
+	if (rc)
+		DSI_ERR("failed to parse esd gpio config, rc=%d\n", rc);
 
 	if (panel->esd_config.status_mode == ESD_MODE_REG_READ) {
 		rc = dsi_panel_parse_esd_reg_read_configs(panel);
