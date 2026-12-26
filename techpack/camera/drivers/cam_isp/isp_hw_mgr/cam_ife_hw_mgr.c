@@ -5515,6 +5515,7 @@ static int cam_isp_classify_vote_info(
 	bool                                 *nrdi_r_bw_updated)
 {
 	int                                   rc = 0, i, j = 0;
+	struct cam_axi_per_path_bw_vote      *cfg_path = &bw_config->axi_path[0];
 
 	if (hw_type == CAM_ISP_HW_TYPE_VFE) {
 		if ((hw_mgr_res->res_id == CAM_ISP_HW_VFE_IN_CAMIF)
@@ -5526,10 +5527,10 @@ static int cam_isp_classify_vote_info(
 					return rc;
 
 				for (i = 0; i < bw_config->num_paths; i++) {
-					if (bw_config->axi_path[i].usage_data ==
+					if (cfg_path[i].usage_data ==
 						CAM_ISP_USAGE_LEFT_PX) {
 						memcpy(&isp_vote->axi_path[j],
-							&bw_config->axi_path[i],
+							&cfg_path[i],
 							sizeof(struct
 							cam_axi_per_path_bw_vote));
 						j++;
@@ -5543,10 +5544,10 @@ static int cam_isp_classify_vote_info(
 					return rc;
 
 				for (i = 0; i < bw_config->num_paths; i++) {
-					if (bw_config->axi_path[i].usage_data ==
+					if (cfg_path[i].usage_data ==
 						CAM_ISP_USAGE_RIGHT_PX) {
 						memcpy(&isp_vote->axi_path[j],
-							&bw_config->axi_path[i],
+							&cfg_path[i],
 							sizeof(struct
 							cam_axi_per_path_bw_vote));
 						j++;
@@ -5560,14 +5561,14 @@ static int cam_isp_classify_vote_info(
 			&& (hw_mgr_res->res_id <=
 			CAM_ISP_HW_VFE_IN_RDI3)) {
 			for (i = 0; i < bw_config->num_paths; i++) {
-				if ((bw_config->axi_path[i].usage_data ==
+				if ((cfg_path[i].usage_data ==
 					CAM_ISP_USAGE_RDI) &&
-					((bw_config->axi_path[i].path_data_type -
+					((cfg_path[i].path_data_type -
 					CAM_AXI_PATH_DATA_IFE_RDI0) ==
 					(hw_mgr_res->res_id -
 					CAM_ISP_HW_VFE_IN_RDI0))) {
 					memcpy(&isp_vote->axi_path[j],
-						&bw_config->axi_path[i],
+						&cfg_path[i],
 						sizeof(struct
 						cam_axi_per_path_bw_vote));
 					j++;
@@ -5590,10 +5591,10 @@ static int cam_isp_classify_vote_info(
 					return rc;
 
 				for (i = 0; i < bw_config->num_paths; i++) {
-					if (bw_config->axi_path[i].usage_data ==
+					if (cfg_path[i].usage_data ==
 						CAM_ISP_USAGE_SFE_LEFT) {
 						memcpy(&isp_vote->axi_path[j],
-							&bw_config->axi_path[i],
+							&cfg_path[i],
 							sizeof(struct
 							cam_axi_per_path_bw_vote));
 						j++;
@@ -5607,10 +5608,10 @@ static int cam_isp_classify_vote_info(
 					return rc;
 
 				for (i = 0; i < bw_config->num_paths; i++) {
-					if (bw_config->axi_path[i].usage_data ==
+					if (cfg_path[i].usage_data ==
 						CAM_ISP_USAGE_SFE_RIGHT) {
 						memcpy(&isp_vote->axi_path[j],
-							&bw_config->axi_path[i],
+							&cfg_path[i],
 							sizeof(struct
 							cam_axi_per_path_bw_vote));
 						j++;
@@ -5624,14 +5625,14 @@ static int cam_isp_classify_vote_info(
 			&& (hw_mgr_res->res_id <=
 			CAM_ISP_HW_SFE_IN_RDI4)) {
 			for (i = 0; i < bw_config->num_paths; i++) {
-				if ((bw_config->axi_path[i].usage_data ==
+				if ((cfg_path[i].usage_data ==
 					CAM_ISP_USAGE_SFE_RDI) &&
-					((bw_config->axi_path[i].path_data_type -
+					((cfg_path[i].path_data_type -
 					CAM_AXI_PATH_DATA_SFE_RDI0) ==
 					(hw_mgr_res->res_id -
 					CAM_ISP_HW_SFE_IN_RDI0))) {
 					memcpy(&isp_vote->axi_path[j],
-						&bw_config->axi_path[i],
+						&cfg_path[i],
 						sizeof(struct
 						cam_axi_per_path_bw_vote));
 					j++;
