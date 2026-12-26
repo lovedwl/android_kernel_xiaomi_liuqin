@@ -263,7 +263,12 @@ static void qcom_geni_serial_set_mctrl(struct uart_port *uport,
 	if (mctrl & TIOCM_LOOP)
 		port->loopback = RX_TX_CTS_RTS_SORTED;
 
-	if (port->manual_flow && !(mctrl & TIOCM_RTS) && !uport->suspended)
+	/*
+	 * Allow explicit RTS de-assertion via TIOCMSET even when CRTSCTS is
+	 * enabled: Android QCA BT HAL uses TIOCMSET (RTS=0) to hold off SoC
+	 * responses during baud-rate switches (SetBaudRateReq).
+	 */
+	if (!(mctrl & TIOCM_RTS) && !uport->suspended)
 		uart_manual_rfr = UART_MANUAL_RFR_EN | UART_RFR_NOT_READY;
 	writel(uart_manual_rfr, uport->membase + SE_UART_MANUAL_RFR);
 

@@ -1659,6 +1659,13 @@ static struct gdsc mdss_gdsc = {
 	.gdscr = 0x9000,
 	.pd = {
 		.name = "mdss_gdsc",
+		/*
+		 * Must be allowed to collapse on screen blank even when
+		 * pd_ignore_unused skips genpd sync_state: SDE halts VBIF AXI
+		 * (VBIF_AXI_HALT_CTRL0=1) on blank and relies on mdss_gdsc
+		 * power-collapse to reset VBIF before unblank.
+		 */
+		.flags = GENPD_FLAG_NO_STAY_ON,
 	},
 	.pwrsts = PWRSTS_OFF_ON,
 	.flags = HW_CTRL | RETAIN_FF_ENABLE,
