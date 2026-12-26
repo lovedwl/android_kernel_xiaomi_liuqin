@@ -305,9 +305,14 @@ static void trace_syncpoint_timeline_fence(struct kgsl_drawobj_sync *syncobj,
 	for (i = 0; i < num_fences; i++) {
 		char fence_name[KGSL_FENCE_NAME_LEN];
 
+		const char __rcu *tl;
+
+		rcu_read_lock();
+		tl = dma_fence_timeline_name(fences[i]);
 		snprintf(fence_name, sizeof(fence_name), "%s:%llu",
-			fences[i]->ops->get_timeline_name(fences[i]),
+			rcu_dereference(tl),
 			fences[i]->seqno);
+		rcu_read_unlock();
 		if (expire) {
 			trace_syncpoint_fence_expire(syncobj, fence_name);
 			log_kgsl_syncpoint_fence_expire_event(

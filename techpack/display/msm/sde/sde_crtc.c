@@ -3698,9 +3698,16 @@ static struct dma_fence *_sde_plane_get_input_hw_fence(struct drm_plane *plane)
 		if (fence->flags & BIT(MSM_HW_FENCE_FLAG_ENABLED_BIT)) {
 			input_hw_fence = fence;
 
-			SDE_DEBUG("input hwfence ctx:%llu seqno:%llu f:0x%lx timeline:%s\n",
-				fence->context, fence->seqno, fence->flags,
-				fence->ops->get_timeline_name(fence));
+			{
+				const char __rcu *tl;
+
+				rcu_read_lock();
+				tl = dma_fence_timeline_name(fence);
+				SDE_DEBUG("input hwfence ctx:%llu seqno:%llu f:0x%lx timeline:%s\n",
+					fence->context, fence->seqno, fence->flags,
+					rcu_dereference(tl));
+				rcu_read_unlock();
+			}
 		}
 
 		SDE_EVT32_VERBOSE(DRMID(plane), fence->flags);

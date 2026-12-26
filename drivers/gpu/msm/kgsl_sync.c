@@ -485,11 +485,16 @@ static void kgsl_get_fence_info(struct dma_fence *fence,
 		struct fence_info *fi = &info_ptr->fences[i];
 		int len;
 
-		len =  scnprintf(fi->name, sizeof(fi->name), "%s %s",
-			f->ops->get_driver_name(f),
-			f->ops->get_timeline_name(f));
+		const char __rcu *drv, *tl;
 
-			kgsl_count_hw_fences(event, f);
+		rcu_read_lock();
+		drv = dma_fence_driver_name(f);
+		tl = dma_fence_timeline_name(f);
+		len = scnprintf(fi->name, sizeof(fi->name), "%s %s",
+			rcu_dereference(drv), rcu_dereference(tl));
+		rcu_read_unlock();
+
+		kgsl_count_hw_fences(event, f);
 	}
 
 	return;

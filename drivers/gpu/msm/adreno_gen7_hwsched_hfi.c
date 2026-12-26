@@ -2103,9 +2103,16 @@ static int _submit_hw_fence(struct adreno_device *adreno_dev,
 				obj->ctxt_id = fences[j]->context;
 				obj->seq_no =  fences[j]->seqno;
 			}
-			trace_adreno_input_hw_fence(drawobj->context->id, obj->ctxt_id,
-				obj->seq_no, obj->flags, fences[j]->ops->get_timeline_name ?
-				fences[j]->ops->get_timeline_name(fences[j]) : "unknown");
+			{
+				const char __rcu *tl;
+
+				rcu_read_lock();
+				tl = dma_fence_timeline_name(fences[j]);
+				trace_adreno_input_hw_fence(drawobj->context->id,
+					obj->ctxt_id, obj->seq_no, obj->flags,
+					rcu_dereference(tl));
+				rcu_read_unlock();
+			}
 
 			obj++;
 		}
