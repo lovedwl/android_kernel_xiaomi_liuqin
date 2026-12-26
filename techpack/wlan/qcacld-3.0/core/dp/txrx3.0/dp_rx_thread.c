@@ -795,7 +795,10 @@ static void dp_rx_tm_thread_napi_init(struct dp_rx_thread *rx_thread)
  */
 static void dp_rx_tm_thread_napi_deinit(struct dp_rx_thread *rx_thread)
 {
-	netif_napi_del(&rx_thread->napi);
+	if (rx_thread->napi.dev) {
+		napi_disable(&rx_thread->napi);
+		netif_napi_del(&rx_thread->napi);
+	}
 }
 
 /*
