@@ -4022,6 +4022,14 @@ static int vb2q_init(struct msm_vidc_inst *inst,
 	q->drv_priv = inst;
 	q->allow_zero_bytesused = 1;
 	q->copy_timestamp = 1;
+	{
+		size_t port = q - inst->vb2q;
+
+		if (port < MAX_PORT) {
+			mutex_init(&inst->vb2_lock[port]);
+			q->lock = &inst->vb2_lock[port];
+		}
+	}
 	rc = vb2_queue_init(q);
 	if (rc)
 		i_vpr_e(inst, "%s: vb2_queue_init failed for type %d\n",
