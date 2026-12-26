@@ -11684,6 +11684,43 @@ EXPORT_SYMBOL(register_netdevice);
  */
 void init_dummy_netdev(struct net_device *dev)
 {
+	/*
+	 * Legacy out-of-tree drivers (e.g. qcacld dp_rx_thread / qdf_net_if)
+	 * call init_dummy_netdev() directly on an embedded/kzalloc'd
+	 * struct net_device rather than going through alloc_netdev_dummy().
+	 * Detect that case via dev->napi_list.next == NULL and initialize the
+	 * core fields that alloc_netdev_mqs() would otherwise set up before
+	 * invoking setup(), preventing NULL deref in netif_napi_add().
+	 */
+	if (!dev->napi_list.next) {
+		INIT_LIST_HEAD(&dev->napi_list);
+		INIT_LIST_HEAD(&dev->unreg_list);
+#ifdef CONFIG_DEBUG_NET_SMALL_RTNL
+		INIT_LIST_HEAD(&dev->unreg_list_net);
+#endif
+		INIT_LIST_HEAD(&dev->close_list);
+		INIT_LIST_HEAD(&dev->link_watch_list);
+		INIT_LIST_HEAD(&dev->adj_list.upper);
+		INIT_LIST_HEAD(&dev->adj_list.lower);
+		INIT_LIST_HEAD(&dev->ptype_all);
+		INIT_LIST_HEAD(&dev->ptype_specific);
+		INIT_LIST_HEAD(&dev->net_notifier_list);
+		INIT_LIST_HEAD(&dev->work_node);
+#ifdef CONFIG_NET_SCHED
+		hash_init(dev->qdisc_hash);
+#endif
+		mutex_init(&dev->lock);
+		netif_rx_mode_init(dev);
+		dev_net_set(dev, &init_net);
+		dev->gso_max_size = GSO_LEGACY_MAX_SIZE;
+		dev->gro_max_size = GRO_LEGACY_MAX_SIZE;
+		dev->gso_ipv4_max_size = GSO_LEGACY_MAX_SIZE;
+		dev->gro_ipv4_max_size = GRO_LEGACY_MAX_SIZE;
+		dev->gso_max_segs = GSO_MAX_SEGS;
+		if (!dev->name[0])
+			strscpy(dev->name, "dummy", sizeof(dev->name));
+	}
+
 	/* make sure we BUG if trying to hit standard
 	 * register/unregister code path
 	 */
