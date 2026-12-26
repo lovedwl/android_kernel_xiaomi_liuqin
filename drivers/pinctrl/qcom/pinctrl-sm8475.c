@@ -1275,7 +1275,7 @@ static const char * const vsense_trigger_groups[] = {
 };
 
 static const struct pinfunction sm8475_functions[] = {
-	MSM_PIN_FUNCTION(gpio),
+	MSM_GPIO_PIN_FUNCTION(gpio),
 	MSM_PIN_FUNCTION(aon_cam),
 	MSM_PIN_FUNCTION(atest_char),
 	MSM_PIN_FUNCTION(atest_usb),
