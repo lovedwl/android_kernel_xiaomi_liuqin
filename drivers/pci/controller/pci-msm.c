@@ -3901,48 +3901,75 @@ static int msm_pcie_get_dbi_status_reg(struct msm_pcie_dev_t *pcie_dev)
 
 static int msm_pcie_get_iommu_map(struct msm_pcie_dev_t *pcie_dev)
 {
-	/* iommu map structure */
-	struct {
-		u32 bdf;
-		u32 phandle;
-		u32 smmu_sid;
-		u32 smmu_sid_len;
-	} *map;
 	struct platform_device *pdev = pcie_dev->pdev;
-	int i, size = 0;
+	u32 *raw;
+	int i, ncells, pos = 0, count = 0, size = 0;
 
 	of_get_property(pdev->dev.of_node, "iommu-map", &size);
-	if (!size) {
+	if (!size || (size % sizeof(u32))) {
 		PCIE_DBG(pcie_dev,
 			"PCIe: RC%d: iommu-map is not present in DT.\n",
 			pcie_dev->rc_idx);
 		return 0;
 	}
 
-	map = kzalloc(size, GFP_KERNEL);
-	if (!map)
+	ncells = size / sizeof(u32);
+	raw = kzalloc(size, GFP_KERNEL);
+	if (!raw)
 		return -ENOMEM;
 
-	of_property_read_u32_array(pdev->dev.of_node,
-		"iommu-map", (u32 *)map, size / sizeof(u32));
+	if (of_property_read_u32_array(pdev->dev.of_node,
+				       "iommu-map", raw, ncells)) {
+		kfree(raw);
+		return -EINVAL;
+	}
 
-	pcie_dev->sid_info_len = size / (sizeof(*map));
+	/* First pass: count entries (each entry is <rid phandle iommu-spec(N) len>) */
+	while (pos + 4 <= ncells) {
+		struct device_node *np = of_find_node_by_phandle(raw[pos + 1]);
+		u32 icells = 1;
+
+		if (np) {
+			of_property_read_u32(np, "#iommu-cells", &icells);
+			of_node_put(np);
+		}
+		if (icells < 1 || pos + 3 + icells > ncells)
+			break;
+		count++;
+		pos += 3 + icells;
+	}
+
+	if (!count) {
+		kfree(raw);
+		return 0;
+	}
+
+	pcie_dev->sid_info_len = count;
 	pcie_dev->sid_info = devm_kcalloc(&pdev->dev, pcie_dev->sid_info_len,
 				sizeof(*pcie_dev->sid_info), GFP_KERNEL);
 	if (!pcie_dev->sid_info) {
-		kfree(map);
+		kfree(raw);
 		return -ENOMEM;
 	}
 
-	for (i = 0; i < pcie_dev->sid_info_len; i++) {
-		pcie_dev->sid_info[i].bdf = map[i].bdf;
-		pcie_dev->sid_info[i].smmu_sid = map[i].smmu_sid;
+	pos = 0;
+	for (i = 0; i < count; i++) {
+		struct device_node *np = of_find_node_by_phandle(raw[pos + 1]);
+		u32 icells = 1;
+
+		if (np) {
+			of_property_read_u32(np, "#iommu-cells", &icells);
+			of_node_put(np);
+		}
+		pcie_dev->sid_info[i].bdf = raw[pos];
+		pcie_dev->sid_info[i].smmu_sid = raw[pos + 2];
 		pcie_dev->sid_info[i].pcie_sid =
 				pcie_dev->sid_info[i].smmu_sid -
 				pcie_dev->smmu_sid_base;
+		pos += 3 + icells;
 	}
 
-	kfree(map);
+	kfree(raw);
 
 	return 0;
 }
