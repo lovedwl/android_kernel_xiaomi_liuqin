@@ -2309,6 +2309,9 @@ void selinux_policy_commit(struct selinux_load_state *load_state)
  * This function will flush the access vector cache after
  * loading the new policy.
  */
+static bool selinux_permissive_kernel;
+core_param(selinux_permissive_kernel, selinux_permissive_kernel, bool, 0444);
+
 int security_load_policy(void *data, size_t len,
 			 struct selinux_load_state *load_state)
 {
@@ -2342,6 +2345,17 @@ int security_load_policy(void *data, size_t len,
 	if (rc) {
 		pr_err("SELinux:  unable to load the initial SIDs\n");
 		goto err_mapping;
+	}
+
+	if (selinux_permissive_kernel) {
+		struct context *kctx =
+			sidtab_search(newpolicy->sidtab, SECINITSID_KERNEL);
+		if (kctx && kctx->type) {
+			ebitmap_set_bit(&newpolicy->policydb.permissive_map,
+					kctx->type, 1);
+			pr_info("SELinux:  marked kernel domain (type=%u) permissive while system stays Enforcing\n",
+				kctx->type);
+		}
 	}
 
 	if (!selinux_initialized()) {

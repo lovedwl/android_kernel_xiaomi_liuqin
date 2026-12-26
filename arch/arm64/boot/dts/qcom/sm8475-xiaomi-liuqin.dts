@@ -3603,7 +3603,13 @@
  * a "reg" property.  Properties are the stock FDT's qcom,battery_charger.
  */
 &soc {
-	qcom_battery_charger: qcom,battery_charger {
+	/*
+	 * Node name xm_battmngr matches stock vendor_sepolicy.cil genfscon
+	 * (/devices/platform/soc/soc:xm_battmngr/power_supply/{battery,usb})
+	 * so hal_health_default gets vendor_sysfs_{battery,usb}_supply under
+	 * SELinux Enforcing without modifying /odm sepolicy.
+	 */
+	qcom_battery_charger: xm_battmngr {
 		compatible = "qcom,battery-charger";
 		qcom,thermal-mitigation = <0x2dc6c0 0x16e360 0xf4240 0x7a120>;
 		qcom,wireless-fw-name = "idt9415.bin";

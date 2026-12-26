@@ -130,7 +130,7 @@ static ssize_t sel_read_enforce(struct file *filp, char __user *buf,
 
 #ifdef CONFIG_SECURITY_SELINUX_DEVELOP
 static bool selinux_force_permissive;
-core_param(selinux_force_permissive, selinux_force_permissive, bool, 0444);
+core_param(selinux_force_permissive, selinux_force_permissive, bool, 0644);
 
 static ssize_t sel_write_enforce(struct file *file, const char __user *buf,
 				 size_t count, loff_t *ppos)
