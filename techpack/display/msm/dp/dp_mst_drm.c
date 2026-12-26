@@ -1004,6 +1004,9 @@ static const struct drm_bridge_funcs dp_mst_bridge_ops = {
 	.atomic_enable       = dp_mst_bridge_enable,
 	.atomic_disable      = dp_mst_bridge_disable,
 	.atomic_post_disable = dp_mst_bridge_post_disable,
+	.atomic_create_state    = drm_atomic_helper_bridge_create_state,
+	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
+	.atomic_destroy_state   = drm_atomic_helper_bridge_destroy_state,
 	.mode_set     = dp_mst_bridge_mode_set,
 };
 

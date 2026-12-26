@@ -737,6 +737,9 @@ static const struct drm_bridge_funcs dsi_bridge_ops = {
 	.atomic_enable       = dsi_bridge_enable,
 	.atomic_disable      = dsi_bridge_disable,
 	.atomic_post_disable = dsi_bridge_post_disable,
+	.atomic_create_state    = drm_atomic_helper_bridge_create_state,
+	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
+	.atomic_destroy_state   = drm_atomic_helper_bridge_destroy_state,
 	.mode_set     = dsi_bridge_mode_set,
 };
 
