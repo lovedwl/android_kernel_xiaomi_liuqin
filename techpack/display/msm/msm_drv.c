@@ -610,7 +610,7 @@ static int msm_init_vram(struct drm_device *dev)
 		 * Grab the entire CMA chunk carved out in early startup in
 		 * mach-msm:
 		 */
-	} else if (!device_iommu_mapped(dev->dev)) {
+	} else if (!IS_ENABLED(CONFIG_IOMMU_API)) {
 		u32 vram_size;
 
 		ret = of_property_read_u32(dev->dev->of_node,
@@ -2078,7 +2078,7 @@ msm_gem_smmu_address_space_get(struct drm_device *dev,
 	const struct msm_kms_funcs *funcs;
 	struct msm_gem_address_space *aspace;
 
-	if (!dev || !device_iommu_mapped(dev->dev))
+	if (!dev || !IS_ENABLED(CONFIG_IOMMU_API))
 		return ERR_PTR(-ENODEV);
 
 	if ((!dev) || (!dev->dev_private))

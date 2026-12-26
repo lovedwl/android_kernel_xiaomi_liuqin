@@ -132,7 +132,7 @@ struct drm_gem_object *msm_gem_prime_import(struct drm_device *dev,
 	 * - avoid using lazying unmap feature as it doesn't add
 	 * any value without nested translations
 	 */
-	if (!device_iommu_mapped(dev->dev)) {
+	if (!IS_ENABLED(CONFIG_IOMMU_API)) {
 		attach_dev = dev->dev;
 		lazy_unmap = false;
 	} else {

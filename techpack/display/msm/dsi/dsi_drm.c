@@ -1431,33 +1431,32 @@ struct dsi_bridge *dsi_drm_bridge_init(struct dsi_display *display,
 	int rc = 0;
 	struct dsi_bridge *bridge;
 
-	bridge = kzalloc(sizeof(*bridge), GFP_KERNEL);
-	if (!bridge) {
-		rc = -ENOMEM;
-		goto error;
-	}
+	bridge = devm_drm_bridge_alloc(dev->dev, struct dsi_bridge, base,
+				       &dsi_bridge_ops);
+	if (IS_ERR(bridge))
+		return bridge;
 
 	bridge->display = display;
-	bridge->base.funcs = &dsi_bridge_ops;
 	bridge->base.encoder = encoder;
+	drm_bridge_add(&bridge->base);
 
 	rc = drm_bridge_attach(encoder, &bridge->base, NULL,
 				DRM_BRIDGE_ATTACH_NO_CONNECTOR);
 	if (rc) {
 		DSI_ERR("failed to attach bridge, rc=%d\n", rc);
-		goto error_free_bridge;
+		goto error_remove_bridge;
 	}
 
 	return bridge;
-error_free_bridge:
-	kfree(bridge);
-error:
+error_remove_bridge:
+	drm_bridge_remove(&bridge->base);
 	return ERR_PTR(rc);
 }
 
 void dsi_drm_bridge_cleanup(struct dsi_bridge *bridge)
 {
-	kfree(bridge);
+	if (bridge)
+		drm_bridge_remove(&bridge->base);
 }
 
 static bool is_valid_poms_switch(struct dsi_display_mode *mode_a,
