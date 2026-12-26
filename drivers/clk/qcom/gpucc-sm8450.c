@@ -671,6 +671,12 @@ static struct gdsc gpu_cx_gdsc = {
 	.clk_dis_wait_val = 8,
 	.pd = {
 		.name = "gpu_cx_gdsc",
+		/*
+		 * Allow GPU CX GDSC to power-collapse when both KGSL and
+		 * adreno_smmu are runtime-suspended even while pd_ignore_unused
+		 * skips genpd sync_state (eliminates 'GPU CX wait timeout.').
+		 */
+		.flags = GENPD_FLAG_NO_STAY_ON,
 	},
 	.pwrsts = PWRSTS_OFF_ON,
 	.flags = VOTABLE | RETAIN_FF_ENABLE,
