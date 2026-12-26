@@ -283,7 +283,13 @@ static const struct pinmux_ops msm_pinmux_ops = {
 	.function_is_gpio	= pinmux_generic_function_is_gpio,
 	.gpio_request_enable	= msm_pinmux_request_gpio,
 	.set_mux		= msm_pinmux_set_mux,
-	.strict			= true,
+	/*
+	 * Disable strict pinmux/GPIO mutual exclusion (matching ACK 6.12):
+	 * QCOM camera techpack configures CAMIF_MCLK* via pinctrl AND also
+	 * requests the same pins via gpio_request_one(); strict=true rejects
+	 * them with -EINVAL and breaks all camera sensors.
+	 */
+	.strict			= false,
 };
 
 static int msm_config_reg(struct msm_pinctrl *pctrl,
