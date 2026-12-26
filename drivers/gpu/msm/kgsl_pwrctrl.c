@@ -1335,8 +1335,16 @@ int kgsl_pwrctrl_enable_cx_gdsc(struct kgsl_device *device, struct regulator *re
 	}
 
 	ret = regulator_enable(regulator);
-	if (ret)
+	if (ret) {
 		dev_err(device->dev, "Failed to enable CX regulator: %d\n", ret);
+	} else if (device->mmu.iommu.smmu_dev && !device->mmu.iommu.smmu_active) {
+		int pm_ret = pm_runtime_resume_and_get(device->mmu.iommu.smmu_dev);
+
+		if (pm_ret)
+			dev_warn(device->dev, "Unable to resume GPU SMMU: %d\n", pm_ret);
+		else
+			device->mmu.iommu.smmu_active = true;
+	}
 
 	pwr->cx_gdsc_wait = false;
 	return ret;
@@ -1359,6 +1367,11 @@ void kgsl_pwrctrl_disable_cx_gdsc(struct kgsl_device *device, struct regulator *
 {
 	if (IS_ERR_OR_NULL(regulator))
 		return;
+
+	if (device->mmu.iommu.smmu_dev && device->mmu.iommu.smmu_active) {
+		device->mmu.iommu.smmu_active = false;
+		pm_runtime_put_sync_suspend(device->mmu.iommu.smmu_dev);
+	}
 
 	reinit_completion(&device->pwrctrl.cx_gdsc_gate);
 	device->pwrctrl.cx_gdsc_wait = true;

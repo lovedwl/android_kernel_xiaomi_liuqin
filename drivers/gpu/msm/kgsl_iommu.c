@@ -1573,7 +1573,10 @@ static void kgsl_iommu_close(struct kgsl_mmu *mmu)
 	struct kgsl_iommu *iommu = &mmu->iommu;
 
 	if (iommu->smmu_dev) {
-		pm_runtime_put_sync(iommu->smmu_dev);
+		if (iommu->smmu_active) {
+			iommu->smmu_active = false;
+			pm_runtime_put_sync_suspend(iommu->smmu_dev);
+		}
 		iommu->smmu_dev = NULL;
 	}
 
@@ -2603,26 +2606,19 @@ int kgsl_iommu_bind(struct kgsl_device *device, struct platform_device *pdev)
 		goto err;
 
 	/*
-	 * Keep the underlying mainline arm-smmu (3da0000.iommu) runtime-active
-	 * while KGSL is bound so arm_smmu_runtime_resume() ->
-	 * arm_smmu_device_reset() never overwrites CB0 TTBR0 back to the
-	 * default pagetable underneath a running GPU CP_SMMU_TABLE_UPDATE.
+	 * Record the underlying mainline arm-smmu (3da0000.iommu) so
+	 * kgsl_pwrctrl_{enable,disable}_cx_gdsc() can hold it runtime-active
+	 * while GPU CX is on (preventing mid-frame arm_smmu_device_reset()
+	 * from clobbering CB0 TTBR0) yet release it during GPU slumber so
+	 * gpu_cx_gdsc cleanly power-collapses to off-0.
 	 */
 	if (iommu->user_context.pdev &&
 	    iommu->user_context.pdev->dev.iommu &&
 	    iommu->user_context.pdev->dev.iommu->iommu_dev &&
 	    iommu->user_context.pdev->dev.iommu->iommu_dev->dev &&
 	    iommu->user_context.pdev->dev.iommu->iommu_dev->dev->parent) {
-		struct device *smmu_dev =
+		iommu->smmu_dev =
 			iommu->user_context.pdev->dev.iommu->iommu_dev->dev->parent;
-		int pm_ret = pm_runtime_resume_and_get(smmu_dev);
-
-		if (pm_ret)
-			dev_warn(&device->pdev->dev,
-				 "Unable to keep SMMU runtime-active: %d\n",
-				 pm_ret);
-		else
-			iommu->smmu_dev = smmu_dev;
 	}
 
 	/* Probe the secure pagetable (this is optional) */

@@ -171,8 +171,10 @@ struct kgsl_iommu {
 	u32 pagesize;
 	/** @cx_gdsc: CX GDSC handle in case the IOMMU needs it */
 	struct regulator *cx_gdsc;
-	/** @smmu_dev: mainline arm-smmu device kept runtime-active while bound */
+	/** @smmu_dev: mainline arm-smmu device bound to GPU CX power domain */
 	struct device *smmu_dev;
+	/** @smmu_active: true while KGSL holds an active pm_runtime ref on smmu_dev */
+	bool smmu_active;
 };
 
 /*
