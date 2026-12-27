@@ -113,6 +113,10 @@ struct spi_geni_master {
 	bool abort_failed;
 	struct dma_chan *tx;
 	struct dma_chan *rx;
+	atomic_t gsi_pending;
+	atomic_t gsi_err;
+	unsigned int cur_clk_src;
+	unsigned int cur_clk_div;
 	int cur_xfer_mode;
 	const struct geni_spi_desc *dev_data;
 };
@@ -400,23 +404,22 @@ spi_gsi_callback_result(void *cb, const struct dmaengine_result *result)
 	struct spi_controller *spi = cb;
 	struct spi_geni_master *mas = spi_controller_get_devdata(spi);
 
-	spi->cur_msg->status = -EIO;
 	if (result->result != DMA_TRANS_NOERROR) {
 		dev_err(&spi->dev, "DMA txn failed: %d\n", result->result);
 		trace_geni_se_regs(&mas->se);
-		spi_finalize_current_transfer(spi);
-		return;
-	}
-
-	if (!result->residue) {
-		spi->cur_msg->status = 0;
-		dev_dbg(&spi->dev, "DMA txn completed\n");
-	} else {
+		atomic_set(&mas->gsi_err, -EIO);
+	} else if (result->residue) {
 		dev_err(&spi->dev, "DMA xfer has pending: %d\n", result->residue);
 		trace_geni_se_regs(&mas->se);
+		atomic_set(&mas->gsi_err, -EIO);
+	} else {
+		dev_dbg(&spi->dev, "DMA txn completed\n");
 	}
 
-	spi_finalize_current_transfer(spi);
+	if (atomic_dec_and_test(&mas->gsi_pending)) {
+		spi->cur_msg->status = atomic_read(&mas->gsi_err);
+		spi_finalize_current_transfer(spi);
+	}
 }
 
 static int setup_gsi_xfer(struct spi_transfer *xfer, struct spi_geni_master *mas,
@@ -425,7 +428,7 @@ static int setup_gsi_xfer(struct spi_transfer *xfer, struct spi_geni_master *mas
 	unsigned long flags = DMA_PREP_INTERRUPT | DMA_CTRL_ACK;
 	struct dma_slave_config config = {};
 	struct gpi_spi_config peripheral = {};
-	struct dma_async_tx_descriptor *tx_desc, *rx_desc;
+	struct dma_async_tx_descriptor *tx_desc, *rx_desc = NULL;
 	int ret;
 
 	config.peripheral_config = &peripheral;
@@ -433,9 +436,15 @@ static int setup_gsi_xfer(struct spi_transfer *xfer, struct spi_geni_master *mas
 	peripheral.set_config = true;
 
 	if (xfer->bits_per_word != mas->cur_bits_per_word ||
-	    xfer->speed_hz != mas->cur_speed_hz) {
+	    xfer->speed_hz != mas->cur_speed_hz || !mas->cur_sclk_hz) {
 		mas->cur_bits_per_word = xfer->bits_per_word;
 		mas->cur_speed_hz = xfer->speed_hz;
+		ret = get_spi_clk_cfg(mas->cur_speed_hz, mas,
+				      &mas->cur_clk_src, &mas->cur_clk_div);
+		if (ret) {
+			dev_err(mas->dev, "Err in get_spi_clk_cfg() :%d\n", ret);
+			return ret;
+		}
 	}
 
 	if (xfer->tx_buf && xfer->rx_buf) {
@@ -460,13 +469,8 @@ static int setup_gsi_xfer(struct spi_transfer *xfer, struct spi_geni_master *mas
 	peripheral.cs = spi_get_chipselect(spi_slv, 0);
 	peripheral.pack_en = true;
 	peripheral.word_len = xfer->bits_per_word - MIN_WORD_LEN;
-
-	ret = get_spi_clk_cfg(mas->cur_speed_hz, mas,
-			      &peripheral.clk_src, &peripheral.clk_div);
-	if (ret) {
-		dev_err(mas->dev, "Err in get_spi_clk_cfg() :%d\n", ret);
-		return ret;
-	}
+	peripheral.clk_src = mas->cur_clk_src;
+	peripheral.clk_div = mas->cur_clk_div;
 
 	/*
 	 * Set fragmentation to keep CS asserted after this transfer when:
@@ -500,14 +504,21 @@ static int setup_gsi_xfer(struct spi_transfer *xfer, struct spi_geni_master *mas
 		return -EIO;
 	}
 
+	atomic_set(&mas->gsi_err, 0);
+	atomic_set(&mas->gsi_pending, rx_desc ? 2 : 1);
+
+	if (rx_desc) {
+		rx_desc->callback_result = spi_gsi_callback_result;
+		rx_desc->callback_param = spi;
+	}
 	tx_desc->callback_result = spi_gsi_callback_result;
 	tx_desc->callback_param = spi;
 
-	if (peripheral.cmd & SPI_RX)
+	if (rx_desc)
 		dmaengine_submit(rx_desc);
 	dmaengine_submit(tx_desc);
 
-	if (peripheral.cmd & SPI_RX)
+	if (rx_desc)
 		dma_async_issue_pending(mas->rx);
 
 	dma_async_issue_pending(mas->tx);
@@ -1123,6 +1134,8 @@ static int spi_geni_probe(struct platform_device *pdev)
 	spi->auto_runtime_pm = true;
 	spi->handle_err = spi_geni_handle_err;
 	spi->use_gpio_descriptors = true;
+	if (device_property_read_bool(dev, "qcom,rt"))
+		spi->rt = true;
 
 	init_completion(&mas->cs_done);
 	init_completion(&mas->cancel_done);
@@ -1135,7 +1148,7 @@ static int spi_geni_probe(struct platform_device *pdev)
 		spi->target_abort = spi_geni_target_abort;
 
 	pm_runtime_use_autosuspend(&pdev->dev);
-	pm_runtime_set_autosuspend_delay(&pdev->dev, 250);
+	pm_runtime_set_autosuspend_delay(&pdev->dev, 1000);
 	ret = devm_pm_runtime_enable(dev);
 	if (ret)
 		return ret;

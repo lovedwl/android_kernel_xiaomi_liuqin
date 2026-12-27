@@ -2034,6 +2034,7 @@
  */
 &spi4 {
 	status = "okay";
+	qcom,rt;
 
 	touchscreen@0 {
 		compatible = "novatek,NVT-ts-spi";
