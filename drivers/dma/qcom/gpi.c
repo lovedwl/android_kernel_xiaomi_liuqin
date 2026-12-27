@@ -739,8 +739,13 @@ static void gpi_process_ieob(struct gpii *gpii)
 {
 	gpi_write_reg(gpii, gpii->ieob_clr_reg, BIT(0));
 
-	gpi_config_interrupts(gpii, MASK_IEOB_SETTINGS, 0);
-	tasklet_hi_schedule(&gpii->ev_task);
+	/*
+	 * Match stock gpi.ko (gpi_process_ieob @ 0x99cc): drain ev_ring
+	 * directly in hard-IRQ context without masking IEOB and bouncing
+	 * through a tasklet, eliminating the lost-IEOB race window between
+	 * gpi_process_events() exiting and MASK_IEOB_SETTINGS re-enable.
+	 */
+	gpi_process_events(gpii);
 }
 
 /* process channel control interrupt */
