@@ -6660,7 +6660,6 @@ static void msm_pcie_drv_notify_client(struct pcie_drv_sta *pcie_drv,
 			continue;
 
 		if (drv_info->ep_connected) {
-			msm_pcie_notify_client(pcie_dev, event);
 			if (event & MSM_PCIE_EVENT_DRV_DISCONNECT) {
 				mutex_lock(&pcie_dev->drv_pc_lock);
 				drv_info->ep_connected = false;
@@ -6668,6 +6667,7 @@ static void msm_pcie_drv_notify_client(struct pcie_drv_sta *pcie_drv,
 				cancel_work_sync(&pcie_dev->drv_enable_pc_work);
 				mutex_unlock(&pcie_dev->drv_pc_lock);
 			}
+			msm_pcie_notify_client(pcie_dev, event);
 		}
 	}
 }
@@ -6809,9 +6809,12 @@ static int msm_pcie_ssr_notifier(struct notifier_block *nb,
 						     nb);
 
 	if (action == QCOM_SSR_BEFORE_SHUTDOWN) {
+		mutex_lock(&pcie_drv->rpmsg_lock);
 		pcie_drv->rc_drv_enabled = 0;
 		pcie_drv->rpdev = NULL;
-		msm_pcie_drv_notify_client(pcie_drv, MSM_PCIE_EVENT_WAKEUP);
+		mutex_unlock(&pcie_drv->rpmsg_lock);
+		msm_pcie_drv_notify_client(pcie_drv,
+					   MSM_PCIE_EVENT_DRV_DISCONNECT);
 	}
 
 	return NOTIFY_OK;
@@ -6851,15 +6854,15 @@ static void msm_pcie_drv_connect_worker(struct work_struct *work)
 		if (!drv_info || drv_info->ep_connected)
 			continue;
 
-		msm_pcie_notify_client(pcie_dev,
-				       MSM_PCIE_EVENT_DRV_CONNECT);
-
 		mutex_lock(&pcie_dev->drv_pc_lock);
 		drv_info->ep_connected = true;
 
 		if (pcie_dev->drv_disable_pc_vote)
 			queue_work(mpcie_wq, &pcie_dev->drv_disable_pc_work);
 		mutex_unlock(&pcie_dev->drv_pc_lock);
+
+		msm_pcie_notify_client(pcie_dev,
+				       MSM_PCIE_EVENT_DRV_CONNECT);
 	}
 
 	if (pcie_drv->notifier)

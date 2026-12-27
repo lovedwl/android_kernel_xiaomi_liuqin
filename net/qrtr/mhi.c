@@ -122,27 +122,28 @@ static int qcom_mhi_qrtr_probe(struct mhi_device *mhi_dev,
 
 	dev_set_drvdata(&mhi_dev->dev, qdev);
 
-	/* start channels */
-	rc = mhi_prepare_for_transfer(mhi_dev);
+	/* Match stock qrtr-mhi.ko@0x112c: register QRTR endpoint before starting MHI channels. */
+	rc = qrtr_endpoint_register(&qdev->ep, QRTR_EP_NID_AUTO, false, NULL);
 	if (rc)
 		return rc;
 
-	rc = qrtr_endpoint_register(&qdev->ep, QRTR_EP_NID_AUTO, false, NULL);
+	/* start channels */
+	rc = mhi_prepare_for_transfer(mhi_dev);
 	if (rc)
-		goto err_unprepare;
+		goto err_unregister;
 
 	rc = qcom_mhi_qrtr_queue_dl_buffers(mhi_dev);
 	if (rc)
-		goto err_unregister;
+		goto err_unprepare;
 
 	dev_dbg(qdev->dev, "Qualcomm MHI QRTR driver probed\n");
 
 	return 0;
 
-err_unregister:
-	qrtr_endpoint_unregister(&qdev->ep);
 err_unprepare:
 	mhi_unprepare_from_transfer(mhi_dev);
+err_unregister:
+	qrtr_endpoint_unregister(&qdev->ep);
 
 	return rc;
 }
@@ -162,60 +163,11 @@ static const struct mhi_device_id qcom_mhi_qrtr_id_table[] = {
 };
 MODULE_DEVICE_TABLE(mhi, qcom_mhi_qrtr_id_table);
 
-static int __maybe_unused qcom_mhi_qrtr_pm_suspend_late(struct device *dev)
-{
-	struct mhi_device *mhi_dev = container_of(dev, struct mhi_device, dev);
-	enum mhi_state state;
-
-	state = mhi_get_mhi_state(mhi_dev->mhi_cntrl);
-	/*
-	 * If the device is in suspend state, then no need for the
-	 * client driver to unprepare the channels.
-	 */
-	if (state == MHI_STATE_M3)
-		return 0;
-
-	mhi_unprepare_from_transfer(mhi_dev);
-
-	return 0;
-}
-
-static int __maybe_unused qcom_mhi_qrtr_pm_resume_early(struct device *dev)
-{
-	struct mhi_device *mhi_dev = container_of(dev, struct mhi_device, dev);
-	struct qrtr_mhi_dev *qdev = dev_get_drvdata(dev);
-	enum mhi_state state;
-	int rc;
-
-	state = mhi_get_mhi_state(mhi_dev->mhi_cntrl);
-	/*
-	 * If the device is in suspend state, we won't unprepare channels
-	 * in suspend callback, therefore no need to prepare channels when
-	 * resume.
-	 */
-	if (state == MHI_STATE_M3)
-		return 0;
-
-	rc = mhi_prepare_for_transfer(mhi_dev);
-	if (rc) {
-		dev_err(dev, "failed to prepare for autoqueue transfer %d\n", rc);
-		return rc;
-	}
-
-	rc = qcom_mhi_qrtr_queue_dl_buffers(mhi_dev);
-	if (rc)
-		return rc;
-
-	qrtr_endpoint_hello(&qdev->ep);
-
-	return 0;
-}
-
-static const struct dev_pm_ops qcom_mhi_qrtr_pm_ops = {
-	SET_LATE_SYSTEM_SLEEP_PM_OPS(qcom_mhi_qrtr_pm_suspend_late,
-				     qcom_mhi_qrtr_pm_resume_early)
-};
-
+/*
+ * Match stock qrtr-mhi.ko: .pm is NULL so MHI channel LPM/resume is managed
+ * solely by mhi.ko / cnss2 (avoiding suspend_late MMIO access after cnss2
+ * DRV handoff and resume_early before cnss2 restores PCIe link / M3_FAST).
+ */
 static struct mhi_driver qcom_mhi_qrtr_driver = {
 	.probe = qcom_mhi_qrtr_probe,
 	.remove = qcom_mhi_qrtr_remove,
@@ -224,7 +176,6 @@ static struct mhi_driver qcom_mhi_qrtr_driver = {
 	.id_table = qcom_mhi_qrtr_id_table,
 	.driver = {
 		.name = "qcom_mhi_qrtr",
-		.pm = &qcom_mhi_qrtr_pm_ops,
 	},
 };
 
