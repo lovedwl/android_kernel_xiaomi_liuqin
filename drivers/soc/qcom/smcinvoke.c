@@ -2897,8 +2897,7 @@ static void smcinvoke_remove(struct platform_device *pdev)
 	unregister_chrdev_region(smcinvoke_device_no, count);
 }
 
-static int __maybe_unused smcinvoke_suspend(struct platform_device *pdev,
-					pm_message_t state)
+static int smcinvoke_suspend(struct device *dev)
 {
 	int ret = 0;
 
@@ -2911,10 +2910,14 @@ static int __maybe_unused smcinvoke_suspend(struct platform_device *pdev,
 	return ret;
 }
 
-static int __maybe_unused smcinvoke_resume(struct platform_device *pdev)
+static int smcinvoke_resume(struct device *dev)
 {
 	return 0;
 }
+
+static const struct dev_pm_ops smcinvoke_pm_ops = {
+	SYSTEM_SLEEP_PM_OPS(smcinvoke_suspend, smcinvoke_resume)
+};
 
 static const struct of_device_id smcinvoke_match[] = {
 	{
@@ -2926,11 +2929,10 @@ static const struct of_device_id smcinvoke_match[] = {
 static struct platform_driver smcinvoke_plat_driver = {
 	.probe = smcinvoke_probe,
 	.remove = smcinvoke_remove,
-	.suspend = smcinvoke_suspend,
-	.resume = smcinvoke_resume,
 	.driver = {
 		.name = "smcinvoke",
 		.of_match_table = smcinvoke_match,
+		.pm = pm_sleep_ptr(&smcinvoke_pm_ops),
 	},
 };
 

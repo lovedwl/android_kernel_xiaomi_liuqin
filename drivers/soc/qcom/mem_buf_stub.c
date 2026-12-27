@@ -297,8 +297,38 @@ EXPORT_SYMBOL(mem_buf_dma_buf_exclusive_owner);
 int mem_buf_dma_buf_copy_vmperm(struct dma_buf *dmabuf, int **vmids,
 				int **perms, int *nr_acl_entries)
 {
-	/* Lending to other VMs is not supported by this stub. */
-	return -EOPNOTSUPP;
+	struct mem_buf_vmperm *vmperm;
+	int *vmid_arr, *perm_arr;
+	int cur_perms;
+
+	if (!dmabuf || !vmids || !perms || !nr_acl_entries)
+		return -EINVAL;
+
+	vmperm = to_mem_buf_vmperm(dmabuf);
+	if (IS_ERR(vmperm))
+		return PTR_ERR(vmperm);
+
+	mutex_lock(&vmperm->lock);
+	cur_perms = vmperm->current_vm_perms;
+	mutex_unlock(&vmperm->lock);
+
+	if (!cur_perms)
+		return -EACCES;
+
+	vmid_arr = kcalloc(1, sizeof(*vmid_arr), GFP_KERNEL);
+	perm_arr = kcalloc(1, sizeof(*perm_arr), GFP_KERNEL);
+	if (!vmid_arr || !perm_arr) {
+		kfree(vmid_arr);
+		kfree(perm_arr);
+		return -ENOMEM;
+	}
+
+	vmid_arr[0] = VMID_HLOS;
+	perm_arr[0] = cur_perms;
+	*vmids = vmid_arr;
+	*perms = perm_arr;
+	*nr_acl_entries = 1;
+	return 0;
 }
 EXPORT_SYMBOL(mem_buf_dma_buf_copy_vmperm);
 
