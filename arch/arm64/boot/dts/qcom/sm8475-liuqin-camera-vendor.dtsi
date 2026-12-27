@@ -192,7 +192,7 @@
 	};
 };
 
-&soc {
+&qcom_dma_heaps {
 	qcom_display_heap: qcom,display {
 		qcom,dma-heap-name = "qcom,display";
 		qcom,dma-heap-type = <2>;

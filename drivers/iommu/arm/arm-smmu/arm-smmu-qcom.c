@@ -539,14 +539,16 @@ static int qcom_smmu_init_context(struct arm_smmu_domain *smmu_domain,
 	 * Port of the Qualcomm RFC ("arm-smmu: Add iommu support to share
 	 * pgtable", 2023-11-01): a qcom,iommu-vmid context bank's page tables
 	 * must be readable by that secure VMID, otherwise the secure-side
-	 * SMMU walker cannot reach them.  Limit this to the msm_vidc context
-	 * banks for now: the other stock nodes carrying this property were
-	 * already working with the default mainline page tables.
+	 * SMMU walker cannot reach them.  Cover all secure context banks on
+	 * liuqin: vidc, cvp, sde_sec (vmid 10), and fastrpc compute_cb9 (vmid 10).
 	 */
 	if (dev->of_node &&
 	    (of_device_is_compatible(dev->of_node, "qcom,msm-vidc,context-bank") ||
-	     of_device_is_compatible(dev->of_node, "qcom,msm-cvp,context-bank")) &&
-	    !of_property_read_u32(dev->of_node, "qcom,iommu-vmid", &val)) {
+	     of_device_is_compatible(dev->of_node, "qcom,msm-cvp,context-bank") ||
+	     of_device_is_compatible(dev->of_node, "qcom,smmu_sde_sec") ||
+	     of_device_is_compatible(dev->of_node, "qcom,msm-fastrpc-compute-cb")) &&
+	    !of_property_read_u32(dev->of_node, "qcom,iommu-vmid", &val) &&
+	    val != VMID_HLOS) {
 		smmu_domain->secure_vmid = val;
 		pgtbl_cfg->alloc = qcom_secure_alloc_pages;
 		pgtbl_cfg->free = qcom_secure_free_pages;

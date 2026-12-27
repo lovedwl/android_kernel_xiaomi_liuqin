@@ -63,7 +63,31 @@ struct mem_buf_vmperm *mem_buf_vmperm_alloc_staticvm(struct sg_table *sgt,
 						      int *vmids, int *perms,
 						      u32 nr_acl_entries)
 {
-	return mem_buf_vmperm_stub_alloc(sgt, MEM_BUF_WRAPPER_FLAG_STATIC_VM);
+	struct mem_buf_vmperm *vmperm;
+	int hlos_perms = 0;
+	u32 i;
+
+	if (nr_acl_entries && (!vmids || !perms))
+		return ERR_PTR(-EINVAL);
+
+	/*
+	 * Match real mem_buf_dma_buf.c: only grant HLOS access if VMID_HLOS
+	 * is explicitly present in the static-VM ACL.  For secure pixel /
+	 * non-pixel heaps (VMID_CP_PIXEL / VMID_CP_NON_PIXEL), HLOS perms
+	 * must be 0 so can_mmap/can_vmap/can_cmo reject CPU access instead
+	 * of triggering a hypervisor XPU fault.
+	 */
+	for (i = 0; i < nr_acl_entries; i++) {
+		if (vmids[i] == VMID_HLOS)
+			hlos_perms |= perms[i];
+	}
+
+	vmperm = mem_buf_vmperm_stub_alloc(sgt, MEM_BUF_WRAPPER_FLAG_STATIC_VM);
+	if (IS_ERR(vmperm))
+		return vmperm;
+
+	vmperm->current_vm_perms = hlos_perms;
+	return vmperm;
 }
 EXPORT_SYMBOL(mem_buf_vmperm_alloc_staticvm);
 
