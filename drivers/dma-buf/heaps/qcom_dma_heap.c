@@ -28,9 +28,9 @@ static int qcom_dma_heap_probe(struct platform_device *pdev)
 #ifdef CONFIG_QCOM_DMABUF_HEAPS_SYSTEM_UNCACHED
 	qcom_system_heap_create("qcom,system-uncached", NULL, true);
 #endif
-	qcom_secure_system_heap_create("qcom,secure-pixel", NULL,
+	qcom_secure_system_heap_create("qcom,secure-pixel", "qcom,cp_pixel",
 				       QCOM_DMA_HEAP_FLAG_CP_PIXEL);
-	qcom_secure_system_heap_create("qcom,secure-non-pixel", NULL,
+	qcom_secure_system_heap_create("qcom,secure-non-pixel", "qcom,cp_non_pixel",
 				       QCOM_DMA_HEAP_FLAG_CP_NON_PIXEL);
 
 	heaps = parse_heap_dt(pdev);

@@ -208,9 +208,11 @@ static void process_one_prefetch(struct prefetch_info *info)
 	return;
 
 err:
-	for_each_sgtable_sg(sgt, sg, i) {
-		page = sg_page(sg);
-		__free_pages(page, compound_order(page));
+	if (ret != -EADDRNOTAVAIL) {
+		for_each_sgtable_sg(sgt, sg, i) {
+			page = sg_page(sg);
+			__free_pages(page, compound_order(page));
+		}
 	}
 	sg_free_table(sgt);
 }
@@ -491,7 +493,7 @@ static struct dma_buf *system_heap_allocate(struct dma_heap *heap,
 	unsigned int max_order = orders[0];
 	bool page_from_secure_pool;
 	struct dma_buf *dmabuf;
-	struct sg_table *table, non_secure_table;
+	struct sg_table *table, non_secure_table = { 0 };
 	struct scatterlist *sg, *non_secure_sg = NULL;
 	LIST_HEAD(secure_pages);
 	LIST_HEAD(non_secure_pages);
@@ -559,8 +561,17 @@ static struct dma_buf *system_heap_allocate(struct dma_heap *heap,
 		dma_unmap_sgtable(dma_heap_get_dev(heap), &non_secure_table, DMA_BIDIRECTIONAL, 0);
 
 		hyp_ret = hyp_assign_sg_from_flags(&non_secure_table, sys_heap->vmid, true);
-		if (hyp_ret)
+		if (hyp_ret) {
+			ret = hyp_ret;
+			/*
+			 * hyp_assign_sg_from_flags rolls back partial segments to HLOS
+			 * unless it returns -EADDRNOTAVAIL; clear hyp_ret when rollback
+			 * succeeded so non_secure_pages are freed instead of leaked.
+			 */
+			if (hyp_ret != -EADDRNOTAVAIL)
+				hyp_ret = 0;
 			goto free_non_secure_sg;
+		}
 	}
 
 	vmid = get_secure_vmid(sys_heap->vmid);
@@ -594,8 +605,9 @@ vmperm_release:
 	mem_buf_vmperm_release(buffer->vmperm);
 
 hyp_unassign:
-	/* We check PagePrivate() below to see if we've reclaimed a particular page */
-	hyp_ret = hyp_unassign_sg_from_flags(&non_secure_table, sys_heap->vmid, true);
+	/* Only unassign when new non-secure pages were allocated and assigned */
+	if (num_non_secure_pages)
+		hyp_ret = hyp_unassign_sg_from_flags(&non_secure_table, sys_heap->vmid, true);
 
 free_non_secure_sg:
 	if (num_non_secure_pages)

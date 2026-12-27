@@ -1033,6 +1033,8 @@ static void _sde_kms_drm_check_dpms(struct drm_atomic_commit *old_state,
 		if (old_conn_state->crtc) {
 			old_crtc_state = drm_atomic_get_old_crtc_state(
 					old_state, old_conn_state->crtc);
+			if (!old_crtc_state)
+				old_crtc_state = crtc->state;
 			if (old_crtc_state) {
 				old_fps = drm_mode_vrefresh(&old_crtc_state->mode);
 				old_mode = _sde_kms_get_blank(old_crtc_state,

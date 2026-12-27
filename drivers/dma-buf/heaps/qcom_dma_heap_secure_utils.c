@@ -79,6 +79,8 @@ static int qcom_dma_heap_hyp_assign_table(struct sg_table *sgt,
 	}
 
 	if (ret && assigned > 0) {
+		bool rb_failed = false;
+
 		oldvm = kcalloc(source_nelems, sizeof(*oldvm), GFP_KERNEL);
 		if (oldvm) {
 			int j;
@@ -101,17 +103,22 @@ static int qcom_dma_heap_hyp_assign_table(struct sg_table *sgt,
 							     sg->length, &cur,
 							     oldvm,
 							     source_nelems);
-				if (rb_ret)
+				if (rb_ret) {
 					pr_err("%s: rollback failed seg %d (%pa+%u): %d\n",
 					       __func__, j,
 					       &(phys_addr_t){sg_phys(sg)},
 					       sg->length, rb_ret);
+					rb_failed = true;
+				}
 			}
 			kfree(oldvm);
 		} else {
 			pr_err("%s: OOM during hyp_assign rollback (%d segs)\n",
 			       __func__, assigned);
+			rb_failed = true;
 		}
+		if (rb_failed)
+			ret = -EADDRNOTAVAIL;
 	}
 
 out_free:

@@ -121,6 +121,7 @@ static const struct backlight_ops ktz8866_backlight_ops = {
  */
 static struct class *mi_display_class;
 static struct backlight_device *mi_display_bl;
+static int mi_clone_brightness = -1;
 static DEFINE_MUTEX(mi_display_lock);
 
 static ssize_t brightness_clone_show(struct device *dev,
@@ -132,7 +133,10 @@ static ssize_t brightness_clone_show(struct device *dev,
 	if (!mi_display_bl)
 		ret = -ENODEV;
 	else
-		ret = sysfs_emit(buf, "%d\n", mi_display_bl->props.brightness);
+		ret = sysfs_emit(buf, "%d\n",
+				 mi_clone_brightness >= 0 ?
+				 mi_clone_brightness :
+				 mi_display_bl->props.brightness);
 	mutex_unlock(&mi_display_lock);
 
 	return ret;
@@ -159,9 +163,12 @@ static ssize_t brightness_clone_store(struct device *dev,
 	if (ret)
 		goto out_unlock;
 
+	mi_clone_brightness = val;
 	ret = count;
 out_unlock:
 	mutex_unlock(&mi_display_lock);
+	if (ret > 0)
+		sysfs_notify(&dev->kobj, NULL, "brightness_clone");
 	return ret;
 }
 
