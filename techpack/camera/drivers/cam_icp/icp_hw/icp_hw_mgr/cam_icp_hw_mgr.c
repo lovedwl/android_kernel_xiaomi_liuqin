@@ -2143,7 +2143,7 @@ static int cam_icp_mgr_handle_frame_process(uint32_t *msg_ptr, int flag)
 	struct cam_icp_hw_ctx_data *ctx_data = NULL;
 	struct hfi_msg_ipebps_async_ack *ioconfig_ack = NULL;
 	struct hfi_frame_process_info *hfi_frame_process;
-	struct cam_hw_done_event_data buf_data;
+	struct cam_hw_done_event_data buf_data = { 0 };
 	uint32_t clk_type;
 	uint32_t event_id;
 
@@ -2205,7 +2205,6 @@ static int cam_icp_mgr_handle_frame_process(uint32_t *msg_ptr, int flag)
 				ctx_data->icp_dev_acquire_info->dev_type,
 				request_id);
 			event_id = CAM_CTX_EVT_ID_ERROR;
-			rc = cam_icp_mgr_dump_clk(ctx_data);
 		}
 	} else {
 		event_id = CAM_CTX_EVT_ID_SUCCESS;

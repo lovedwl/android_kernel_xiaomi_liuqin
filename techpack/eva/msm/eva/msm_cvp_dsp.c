@@ -1259,14 +1259,12 @@ void cvp_dsp_send_hfi_queue(void)
 	if (rc) {
 		dprintk(CVP_WARN, "%s: Send HFI Queue failed rc = %d\n",
 			__func__, rc);
-		cvp_hyp_assign_from_dsp();
 		goto exit;
 	}
 
 	if (rsp.ret == CPU2DSP_EUNSUPPORTED) {
 		dprintk(CVP_WARN, "%s unsupported cmd %d\n",
 			__func__, rsp.type);
-		cvp_hyp_assign_from_dsp();
 		goto exit;
 	}
 
