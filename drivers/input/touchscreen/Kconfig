@@ -1410,6 +1410,13 @@ config TOUCHSCREEN_ZINITIX
 	  To compile this driver as a module, choose M here: the
 	  module will be called zinitix.
 
+config TOUCHSCREEN_XIAOMI_TOUCH
+	tristate "Xiaomi touch feature interface (/dev/xiaomi-touch)"
+	depends on INPUT && OF
+	help
+	  Provides /dev/xiaomi-touch, /sys/class/touch/touch_dev, and
+	  /proc/last_touch_events for Xiaomi HyperOS and LineageOS touch HALs.
+
 config TOUCHSCREEN_HIMAX_HX83112B
 	tristate "Himax hx83112b touchscreen driver"
 	depends on I2C

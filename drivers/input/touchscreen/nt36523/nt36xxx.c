@@ -31,6 +31,7 @@
 #include <linux/sched.h>
 #include <uapi/linux/sched/types.h>
 #include <linux/pm_wakeup.h>
+#include <linux/xiaomi_touch.h>
 
 #include <drm/drm_vblank.h>
 
@@ -1034,6 +1035,7 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 	uint32_t input_p = 0;
 	uint8_t input_id = 0;
 #if MT_PROTOCOL_B
+	static uint8_t prev_press_id[TOUCH_MAX_FINGER_NUM];
 	uint8_t press_id[TOUCH_MAX_FINGER_NUM] = {0};
 #endif /* MT_PROTOCOL_B */
 	int32_t i = 0;
@@ -1192,6 +1194,13 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 			input_report_abs(ts->input_dev, ABS_MT_TOUCH_MAJOR, 0);
 			input_report_abs(ts->input_dev, ABS_MT_PRESSURE, 0);
 			input_mt_report_slot_state(ts->input_dev, MT_TOOL_FINGER, false);
+			if (prev_press_id[i]) {
+				last_touch_events_collect(i, 0);
+				prev_press_id[i] = 0;
+			}
+		} else if (!prev_press_id[i]) {
+			last_touch_events_collect(i, 1);
+			prev_press_id[i] = 1;
 		}
 	}
 	input_report_key(ts->input_dev, BTN_TOUCH, (finger_cnt > 0));
@@ -2040,6 +2049,15 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 		nvt_pen_charge_state_notifier_callback;
 	pen_charge_state_notifier_register_client(&ts->pen_charge_state_notifier);
 	nvt_extra_proc_init();
+
+	{
+		static struct xiaomi_touch_interface nvt_mi_touch_iface = {
+			.panel_vendor = "csot",
+			.panel_color = "black",
+			.touch_vendor = "novatek",
+		};
+		xiaomitouch_register_modedata(0, &nvt_mi_touch_iface);
+	}
 
 	return 0;
 

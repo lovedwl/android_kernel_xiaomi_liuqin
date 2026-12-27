@@ -894,6 +894,12 @@ static const struct class thermal_class = {
 };
 static bool thermal_class_unavailable __ro_after_init = true;
 
+const struct class *thermal_get_class(void)
+{
+	return thermal_class_unavailable ? NULL : &thermal_class;
+}
+EXPORT_SYMBOL_GPL(thermal_get_class);
+
 static inline
 void print_bind_err_msg(struct thermal_zone_device *tz,
 			const struct thermal_trip_desc *td,

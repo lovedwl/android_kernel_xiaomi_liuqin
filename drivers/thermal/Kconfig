@@ -518,6 +518,13 @@ config KHADAS_MCU_FAN_THERMAL
 	  If you say yes here you get support for the FAN controlled
 	  by the Microcontroller found on the Khadas VIM boards.
 
+config MI_THERMAL_INTERFACE
+	tristate "Xiaomi thermal sysfs interface (thermal_message & power_save)"
+	depends on THERMAL && CPU_FREQ && OF
+	help
+	  Provides /sys/class/thermal/thermal_message and /sys/class/thermal/power_save
+	  interfaces required by Xiaomi mi_thermald, camera HAL, and perf HAL.
+
 config LOONGSON2_THERMAL
 	tristate "Loongson-2 SoC series thermal driver"
 	depends on LOONGARCH || COMPILE_TEST

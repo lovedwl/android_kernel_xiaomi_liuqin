@@ -603,6 +603,23 @@
 			memory-region = <&user_contig_region>;
 		};
 	};
+
+	/* Stock Xiaomi thermal sysfs & touch feature nodes (P1-17, P1-01) */
+	thermal-message {
+		board-sensor = "VIRTUAL-SENSOR";
+	};
+
+	thermal-screen {
+		panel = <&dsi_m81_42_02_0b_panel>;
+	};
+};
+
+&{/} {
+	xiaomi_touch {
+		compatible = "xiaomi-touch";
+		status = "okay";
+		touch,name = "xiaomi-touch";
+	};
 };
 
 &{/firmware} {
