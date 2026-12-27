@@ -1148,7 +1148,7 @@ static int spi_geni_probe(struct platform_device *pdev)
 		spi->target_abort = spi_geni_target_abort;
 
 	pm_runtime_use_autosuspend(&pdev->dev);
-	pm_runtime_set_autosuspend_delay(&pdev->dev, 1000);
+	pm_runtime_set_autosuspend_delay(&pdev->dev, 250);
 	ret = devm_pm_runtime_enable(dev);
 	if (ret)
 		return ret;
@@ -1174,9 +1174,30 @@ static int spi_geni_runtime_suspend(struct device *dev)
 {
 	struct spi_controller *spi = dev_get_drvdata(dev);
 	struct spi_geni_master *mas = spi_controller_get_devdata(spi);
+	int ret;
 
-	return mas->dev_data->power_off ?
-	       mas->dev_data->power_off(&mas->se) : 0;
+	/*
+	 * Match stock spi-msm-geni.ko (spi_geni_runtime_suspend @ 0x72a8):
+	 * pause the GPII DMA channel before gating QUPv3 SE clocks/CX votes,
+	 * otherwise the first transfer after autosuspend desyncs GSI and hits
+	 * a 200ms SPI timeout + 512ms CH STOP timeout.
+	 */
+	if (mas->cur_xfer_mode == GENI_GPI_DMA && mas->tx) {
+		ret = dmaengine_pause(mas->tx);
+		if (ret)
+			return ret;
+	}
+
+	if (mas->dev_data->power_off) {
+		ret = mas->dev_data->power_off(&mas->se);
+		if (ret) {
+			if (mas->cur_xfer_mode == GENI_GPI_DMA && mas->tx)
+				dmaengine_resume(mas->tx);
+			return ret;
+		}
+	}
+
+	return 0;
 }
 
 static int spi_geni_runtime_resume(struct device *dev)
@@ -1191,10 +1212,24 @@ static int spi_geni_runtime_resume(struct device *dev)
 			return ret;
 	}
 
-	if (mas->se.has_opp)
-		return dev_pm_opp_set_rate(mas->dev, mas->cur_sclk_hz);
+	if (mas->se.has_opp && mas->cur_sclk_hz) {
+		ret = dev_pm_opp_set_rate(mas->dev, mas->cur_sclk_hz);
+		if (ret)
+			goto err_power_off;
+	}
+
+	if (mas->cur_xfer_mode == GENI_GPI_DMA && mas->tx) {
+		ret = dmaengine_resume(mas->tx);
+		if (ret)
+			goto err_power_off;
+	}
 
 	return 0;
+
+err_power_off:
+	if (mas->dev_data->power_off)
+		mas->dev_data->power_off(&mas->se);
+	return ret;
 }
 
 static int spi_geni_suspend(struct device *dev)

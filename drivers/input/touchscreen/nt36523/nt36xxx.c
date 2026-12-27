@@ -28,6 +28,9 @@
 #include <linux/init.h>
 #include <linux/string.h>
 #include <linux/seq_file.h>
+#include <linux/sched.h>
+#include <uapi/linux/sched/types.h>
+#include <linux/pm_wakeup.h>
 
 #include <drm/drm_vblank.h>
 
@@ -1011,6 +1014,7 @@ static uint8_t nvt_wdt_fw_recovery(uint8_t *point_data)
 
 
 #define POINT_DATA_LEN 65
+#define EXT_POINT_DATA_LEN 109
 /*******************************************************
 Description:
 	Novatek touchscreen work function.
@@ -1020,8 +1024,9 @@ return:
 *******************************************************/
 static irqreturn_t nvt_ts_work_func(int irq, void *data)
 {
+	static bool rt_sched_set;
 	int32_t ret = -1;
-	uint8_t point_data[POINT_DATA_LEN + PEN_DATA_LEN + 1 + DUMMY_BYTES] = {0};
+	uint8_t point_data[EXT_POINT_DATA_LEN + 1 + DUMMY_BYTES] = {0};
 	uint32_t position = 0;
 	uint32_t input_x = 0;
 	uint32_t input_y = 0;
@@ -1044,6 +1049,17 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 	uint32_t pen_btn2 = 0;
 	uint32_t pen_battery = 0;
 
+	/* Match stock nt36532_touch.ko @ 0x476b0: elevate IRQ thread to SCHED_FIFO(99). */
+	if (unlikely(!rt_sched_set)) {
+		struct sched_param sp = { .sched_priority = MAX_RT_PRIO - 1 };
+
+		sched_setscheduler_nocheck(current, SCHED_FIFO, &sp);
+		rt_sched_set = true;
+	}
+
+	if (!READ_ONCE(ts->touch_awake))
+		pm_wakeup_event(&ts->client->dev, 5000);
+
 	mutex_lock(&ts->lock);
 
 	if (ts->dev_pm_suspend) {
@@ -1054,16 +1070,14 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 		}
 	}
 
-	if (ts->pen_support)
-		ret = CTP_SPI_READ(ts->client, point_data, POINT_DATA_LEN + PEN_DATA_LEN + 1);
-	else
-		ret = CTP_SPI_READ(ts->client, point_data, POINT_DATA_LEN + 1);
+	/* Match stock nt36532_touch.ko @ 0x476b0: read full 109B frame (carries per-finger pressure at [99..108]). */
+	ret = CTP_SPI_READ(ts->client, point_data, EXT_POINT_DATA_LEN);
 	if (ret < 0) {
 		NVT_ERR("CTP_SPI_READ failed.(%d)\n", ret);
 		goto XFER_ERROR;
 	}
 
-	/* ESD protect by FW handshake */
+	/* ESD protect by FW handshake (0x77 x 6 busy frames) */
 	if (nvt_fw_recovery(point_data)) {
 #if NVT_TOUCH_ESD_PROTECT
 		nvt_esd_check_enable(true);
@@ -1071,19 +1085,36 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 		goto XFER_ERROR;
 	}
 
+#if NVT_TOUCH_WDT_RECOVERY
+	/* Wire WDT 0xFD/0xFE 11-frame recovery (stock nvt_fw_fd_workaround @ 0x476b0). */
+	if (nvt_wdt_fw_recovery(point_data)) {
+		NVT_ERR("WDT recovery triggered (0x%02x), releasing contacts & reloading FW\n",
+			point_data[1]);
+#if MT_PROTOCOL_B
+		for (i = 0; i < ts->max_touch_num; i++) {
+			input_mt_slot(ts->input_dev, i);
+			input_report_abs(ts->input_dev, ABS_MT_TOUCH_MAJOR, 0);
+			input_report_abs(ts->input_dev, ABS_MT_PRESSURE, 0);
+			input_mt_report_slot_state(ts->input_dev, MT_TOOL_FINGER, false);
+		}
+#endif
+		input_report_key(ts->input_dev, BTN_TOUCH, 0);
+		input_sync(ts->input_dev);
+		release_pen_event();
+#if BOOT_UPDATE_FIRMWARE
+		if (nvt_fwu_wq)
+			queue_delayed_work(nvt_fwu_wq, &ts->nvt_fwu_work, 0);
+#endif
+		goto XFER_ERROR;
+	}
+#endif
+
 	/*
 	 * Stock nt36532_touch.ko (nvt_ts_work_func @ 0x476b0):
-	 * 1) Drop TDDI 0x77 busy frames without releasing active touch slots
-	 *    (otherwise finger_cnt == 0 lifts all fingers mid-drag).
-	 * 2) Verify the 8-bit two's-complement checksum over point_data[1..64]
-	 *    against point_data[65] so corrupted SPI reads never inject phantom
-	 *    taps or false finger lifts.
+	 * Verify the 8-bit two's-complement checksum over point_data[1..64]
+	 * against point_data[65] so corrupted SPI reads never inject phantom
+	 * taps or false finger lifts.
 	 */
-	if (point_data[1] == 0x77 && point_data[2] == 0x77 &&
-	    point_data[3] == 0x77 && point_data[4] == 0x77 &&
-	    point_data[5] == 0x77 && point_data[6] == 0x77)
-		goto XFER_ERROR;
-
 	{
 		uint8_t csum = 0;
 
@@ -1126,15 +1157,10 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 			input_w = (uint32_t)(point_data[position + 5]);
 			if (input_w == 0)
 				input_w = 1;
-			/*
-			 * The short report this driver asks for carries no
-			 * per-contact pressure: [1..65] is the touch report
-			 * and [66..79] the pen report, which is where the pen
-			 * parser below reads from. Report the minimum
-			 * in-contact value, which is what this code already
-			 * substituted whenever the byte came back zero.
-			 */
-			input_p = 1;
+			else if (input_w == 255)
+				input_w = 256;
+			/* Per-contact pressure from stock 109B frame tail point_data[99 + i]. */
+			input_p = point_data[99 + i] ? (uint32_t)point_data[99 + i] : 1;
 
 #if MT_PROTOCOL_B
 			press_id[input_id - 1] = 1;
@@ -1938,16 +1964,14 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 //#endif
 
 #if BOOT_UPDATE_FIRMWARE
-	if (!ts->is_panel_follower) {
-		nvt_fwu_wq = alloc_workqueue("nvt_fwu_wq",
-					     WQ_UNBOUND | WQ_MEM_RECLAIM, 1);
-		if (!nvt_fwu_wq) {
-			NVT_ERR("nvt_fwu_wq create workqueue failed\n");
-			ret = -ENOMEM;
-			goto err_create_nvt_fwu_wq_failed;
-		}
-		INIT_DELAYED_WORK(&ts->nvt_fwu_work, Boot_Update_Firmware);
+	nvt_fwu_wq = alloc_workqueue("nvt_fwu_wq",
+				     WQ_UNBOUND | WQ_MEM_RECLAIM, 1);
+	if (!nvt_fwu_wq) {
+		NVT_ERR("nvt_fwu_wq create workqueue failed\n");
+		ret = -ENOMEM;
+		goto err_create_nvt_fwu_wq_failed;
 	}
+	INIT_DELAYED_WORK(&ts->nvt_fwu_work, Boot_Update_Firmware);
 #endif
 
 	NVT_LOG("NVT_TOUCH_ESD_PROTECT is %d\n", NVT_TOUCH_ESD_PROTECT);
