@@ -732,33 +732,33 @@ static void __cam_req_mgr_validate_crm_wd_timer(
 	}
 	spin_lock_bh(&link->link_state_spin_lock);
 	if (link->watchdog) {
-		if ((next_frame_timeout + CAM_REQ_MGR_WATCHDOG_TIMEOUT) >
+		if ((next_frame_timeout + CAM_REQ_MGR_WATCHDOG_TIMEOUT_DEFAULT) >
 			link->watchdog->expires) {
 			CAM_DBG(CAM_CRM,
 				"Modifying wd timer expiry from %d ms to %d ms",
 				link->watchdog->expires,
 				(next_frame_timeout +
-				 CAM_REQ_MGR_WATCHDOG_TIMEOUT));
+				 CAM_REQ_MGR_WATCHDOG_TIMEOUT_DEFAULT));
 			crm_timer_modify(link->watchdog,
 				next_frame_timeout +
-				CAM_REQ_MGR_WATCHDOG_TIMEOUT);
+				CAM_REQ_MGR_WATCHDOG_TIMEOUT_DEFAULT);
 		} else if (current_frame_timeout) {
 			CAM_DBG(CAM_CRM,
 				"Reset wd timer to frame from %d ms to %d ms",
 				link->watchdog->expires,
 				(current_frame_timeout +
-				 CAM_REQ_MGR_WATCHDOG_TIMEOUT));
+				 CAM_REQ_MGR_WATCHDOG_TIMEOUT_DEFAULT));
 			crm_timer_modify(link->watchdog,
 				current_frame_timeout +
-				CAM_REQ_MGR_WATCHDOG_TIMEOUT);
+				CAM_REQ_MGR_WATCHDOG_TIMEOUT_DEFAULT);
 		} else if (!next_frame_timeout && (link->watchdog->expires >
-			CAM_REQ_MGR_WATCHDOG_TIMEOUT)) {
+			CAM_REQ_MGR_WATCHDOG_TIMEOUT_DEFAULT)) {
 			CAM_DBG(CAM_CRM,
 				"Reset wd timer to default from %d ms to %d ms",
 				link->watchdog->expires,
-				CAM_REQ_MGR_WATCHDOG_TIMEOUT);
+				CAM_REQ_MGR_WATCHDOG_TIMEOUT_DEFAULT);
 			crm_timer_modify(link->watchdog,
-				CAM_REQ_MGR_WATCHDOG_TIMEOUT);
+				CAM_REQ_MGR_WATCHDOG_TIMEOUT_DEFAULT);
 		}
 	} else {
 		CAM_WARN(CAM_CRM, "Watchdog timer exited already");
@@ -4625,9 +4625,9 @@ int cam_req_mgr_link_control(struct cam_req_mgr_link_control *control)
 			CAM_DBG(CAM_CRM,
 				"Activate link: 0x%x init_timeout: %d ms",
 				link->link_hdl, control->init_timeout[i]);
-			/* Start SOF watchdog timer */
+			/* Start SOF watchdog timer (stock 2*init_timeout + 5000ms) */
 			rc = crm_timer_init(&link->watchdog,
-				(init_timeout + CAM_REQ_MGR_WATCHDOG_TIMEOUT),
+				(init_timeout + CAM_REQ_MGR_WATCHDOG_TIMEOUT_DEFAULT),
 				link, &__cam_req_mgr_sof_freeze);
 			if (rc < 0) {
 				CAM_ERR(CAM_CRM,

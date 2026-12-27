@@ -1283,6 +1283,7 @@ int synx_util_save_data(u32 key, u32 tbl, void *data)
 
 	switch (tbl) {
 	case SYNX_CAMERA_ID_TBL:
+		synx_util_get_object((struct synx_coredata *) data);
 		spin_lock_bh(&camera_tbl_lock);
 		hash_add(synx_camera_id_tbl, &entry->node, key);
 		spin_unlock_bh(&camera_tbl_lock);
@@ -1385,7 +1386,6 @@ void synx_util_destroy_data(struct kref *kref)
 	struct hash_key_data *entry =
 		container_of(kref, struct hash_key_data, refcount);
 
-	if (entry->tbl == SYNX_GLOBAL_KEY_TBL)
-		synx_util_put_object((struct synx_coredata *)entry->data);
+	synx_util_put_object((struct synx_coredata *)entry->data);
 	kfree(entry);
 }
