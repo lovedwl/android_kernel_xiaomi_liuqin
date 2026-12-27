@@ -561,12 +561,12 @@ static inline void *to_virtual(const struct gpi_ring *const ring, phys_addr_t ad
 
 static inline u32 gpi_read_reg(struct gpii *gpii, void __iomem *addr)
 {
-	return readl_relaxed(addr);
+	return readl(addr);
 }
 
 static inline void gpi_write_reg(struct gpii *gpii, void __iomem *addr, u32 val)
 {
-	writel_relaxed(val, addr);
+	writel(val, addr);
 }
 
 static __always_inline void
@@ -720,6 +720,8 @@ static inline void gpi_write_ch_db(struct gchan *gchan,
 	struct gpii *gpii = gchan->gpii;
 	phys_addr_t p_wp;
 
+	/* Ensure TRE writes in dma-coherent ring hit PoC before doorbell MMIO */
+	wmb();
 	p_wp = to_physical(ring, wp);
 	gpi_write_reg(gpii, gchan->ch_cntxt_db_reg, p_wp);
 }
@@ -730,6 +732,7 @@ static inline void gpi_write_ev_db(struct gpii *gpii,
 {
 	phys_addr_t p_wp;
 
+	wmb();
 	p_wp = ring->phys_addr + (wp - ring->base);
 	gpi_write_reg(gpii, gpii->ev_cntxt_db_reg, p_wp);
 }
@@ -986,8 +989,20 @@ static void gpi_process_imed_data_event(struct gchan *gchan,
 		result.result = DMA_TRANS_NOERROR;
 	result.residue = gpi_desc->len - imed_event->length;
 
-	dma_cookie_complete(&vd->tx);
-	dmaengine_desc_get_callback_invoke(&vd->tx, &result);
+	{
+		struct dmaengine_desc_callback cb;
+
+		dma_cookie_complete(&vd->tx);
+		dmaengine_desc_get_callback(&vd->tx, &cb);
+
+		spin_lock_irqsave(&gchan->vc.lock, flags);
+		list_del(&vd->node);
+		spin_unlock_irqrestore(&gchan->vc.lock, flags);
+		kfree(gpi_desc);
+
+		dmaengine_desc_callback_invoke(&cb, &result);
+		return;
+	}
 
 gpi_free_desc:
 	spin_lock_irqsave(&gchan->vc.lock, flags);
@@ -1065,8 +1080,20 @@ static void gpi_process_xfer_compl_event(struct gchan *gchan,
 	result.residue = gpi_desc->len - compl_event->length;
 	dev_dbg(gpii->gpi_dev->dev, "Residue %d\n", result.residue);
 
-	dma_cookie_complete(&vd->tx);
-	dmaengine_desc_get_callback_invoke(&vd->tx, &result);
+	{
+		struct dmaengine_desc_callback cb;
+
+		dma_cookie_complete(&vd->tx);
+		dmaengine_desc_get_callback(&vd->tx, &cb);
+
+		spin_lock_irqsave(&gchan->vc.lock, flags);
+		list_del(&vd->node);
+		spin_unlock_irqrestore(&gchan->vc.lock, flags);
+		kfree(gpi_desc);
+
+		dmaengine_desc_callback_invoke(&cb, &result);
+		return;
+	}
 
 gpi_free_desc:
 	spin_lock_irqsave(&gchan->vc.lock, flags);
