@@ -3286,9 +3286,29 @@ int qcom_scm_invoke_callback_response(phys_addr_t out_buf, size_t out_buf_size,
 				      int32_t *result, u64 *response_type,
 				      unsigned int *data)
 {
-	return __qcom_scm_smcinvoke_invoke(QCOM_SCM_SMCINVOKE_CB_RSP,
-					   out_buf, out_buf_size, 0, 0, result,
-					   response_type, data);
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_SMCINVOKE,
+		.cmd = QCOM_SCM_SMCINVOKE_CB_RSP,
+		.owner = ARM_SMCCC_OWNER_TRUSTED_OS,
+		.args[0] = out_buf,
+		.args[1] = out_buf_size,
+		.arginfo = QCOM_SCM_ARGS(2, QCOM_SCM_RW, QCOM_SCM_VAL),
+	};
+	struct qcom_scm_res res = { 0 };
+	int ret;
+
+	if (!__scm)
+		return -EPROBE_DEFER;
+
+	ret = qcom_scm_call(__scm->dev, &desc, &res);
+	if (response_type)
+		*response_type = res.result[0];
+	if (result)
+		*result = res.result[1];
+	if (data)
+		*data = res.result[2];
+
+	return ret;
 }
 EXPORT_SYMBOL(qcom_scm_invoke_callback_response);
 

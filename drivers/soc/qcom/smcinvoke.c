@@ -216,7 +216,7 @@ struct smcinvoke_msg_hdr {
 struct smcinvoke_tzcb_req {
 	int32_t result;
 	struct smcinvoke_msg_hdr hdr;
-	union smcinvoke_tz_args args[0];
+	union smcinvoke_tz_args args[];
 };
 
 struct smcinvoke_file_data {
@@ -231,7 +231,7 @@ struct smcinvoke_piggyback_msg {
 	uint32_t version;
 	uint32_t op;
 	uint32_t counts;
-	int32_t objs[0];
+	int32_t objs[];
 };
 
 /* Data structure to hold request coming from TZ */
@@ -1369,7 +1369,7 @@ static int invoke_cmd_handler(int cmd, phys_addr_t in_paddr, size_t in_buf_len,
 	case SMCINVOKE_CB_RSP_CMD:
 		if (legacy_smc_call)
 			qtee_shmbridge_flush_shm_buf(out_shm);
-		ret = qcom_scm_invoke_callback_response(virt_to_phys(out_buf), out_buf_len,
+		ret = qcom_scm_invoke_callback_response(out_paddr, out_buf_len,
 				result, response_type, data);
 		if (legacy_smc_call) {
 			qtee_shmbridge_inv_shm_buf(in_shm);
