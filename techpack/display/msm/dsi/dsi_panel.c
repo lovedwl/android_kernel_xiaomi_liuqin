@@ -702,12 +702,33 @@ error:
 	return rc;
 }
 
+static bool is_backlight_set_skip(struct dsi_panel *panel, u32 bl_lvl)
+{
+	/*
+	 * Match stock msm_drm.ko (is_backlight_set_skip @ 0x16f1f8):
+	 * - Skip zero-backlight write while in LP1.
+	 * - Skip physical backlight updates while in LP2/AOD suspend.
+	 */
+	if (panel->power_mode == SDE_MODE_DPMS_LP1 && bl_lvl == 0) {
+		DSI_DEBUG("skip set backlight 0 due to LP1 on\n");
+		return true;
+	}
+	if (panel->power_mode == SDE_MODE_DPMS_LP2) {
+		DSI_DEBUG("skip set backlight %u due to LP2/AOD on\n", bl_lvl);
+		return true;
+	}
+	return false;
+}
+
 int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 {
 	int rc = 0;
 	struct dsi_backlight_config *bl = &panel->bl_config;
 
 	if (panel->host_config.ext_bridge_mode)
+		return 0;
+
+	if (is_backlight_set_skip(panel, bl_lvl))
 		return 0;
 
 	DSI_DEBUG("backlight type:%d lvl:%d\n", bl->type, bl_lvl);

@@ -1718,8 +1718,8 @@ static int wcd_mbhc_usbc_ana_event_handler(struct notifier_block *nb,
 					   unsigned long mode, void *ptr)
 {
 	struct wcd_mbhc *mbhc = container_of(nb, struct wcd_mbhc, aatc_dev_nb);
-#if IS_ENABLED(CONFIG_QCOM_WCD_USBSS_I2C)
 	int l_det_en = 0, detection_type = 0;
+#if IS_ENABLED(CONFIG_QCOM_WCD_USBSS_I2C)
 	bool *cable_status = (bool*) ptr;
 #endif
 
@@ -1729,6 +1729,11 @@ static int wcd_mbhc_usbc_ana_event_handler(struct notifier_block *nb,
 
 	if (mode == TYPEC_ACCESSORY_AUDIO) {
 		dev_dbg(mbhc->component->dev, "enter, %s: mode = %lu\n", __func__, mode);
+		/* Match stock mbhc_dlkm.ko@0x58a8: switch GPIO12 UART/audio mux to analog audio. */
+		if (mbhc->mbhc_cfg && mbhc->mbhc_cfg->uart_audio_sw_np) {
+			msm_cdc_pinctrl_select_active_state(mbhc->mbhc_cfg->uart_audio_sw_np);
+			dev_dbg(mbhc->component->dev, "%s: disable uart\n", __func__);
+		}
 #if IS_ENABLED(CONFIG_QCOM_WCD_USBSS_I2C)
 		if (cable_status == NULL)
 			wcd_usbss_switch_update(WCD_USBSS_AATC, WCD_USBSS_CABLE_CONNECT);
@@ -1740,34 +1745,43 @@ static int wcd_mbhc_usbc_ana_event_handler(struct notifier_block *nb,
 						*cable_status);
 		}
 #endif
-		if (mbhc->mbhc_cb->clk_setup)
+		if (mbhc->mbhc_cb->clk_setup) {
+			mbhc->mbhc_cb->clk_setup(mbhc->component, false);
 			mbhc->mbhc_cb->clk_setup(mbhc->component, true);
+		}
+		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_L_DET_EN, 0);
 		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_L_DET_EN, 1);
 
-#if IS_ENABLED(CONFIG_QCOM_WCD_USBSS_I2C)
-		if (unlikely((mbhc->mbhc_cb->lock_sleep(mbhc, true)) == false))
-			pr_warn("%s: failed to hold suspend\n", __func__);
-		else {
-            if (mbhc->current_plug == MBHC_PLUG_TYPE_NONE)
-                wcd_mbhc_swch_irq_handler(mbhc);
-			mbhc->mbhc_cb->lock_sleep(mbhc, false);
-		}
-#endif
-	} else if (mode < TYPEC_MAX_ACCESSORY) {
-#if IS_ENABLED(CONFIG_QCOM_WCD_USBSS_I2C)
-		WCD_MBHC_REG_READ(WCD_MBHC_L_DET_EN, l_det_en);
-		WCD_MBHC_REG_READ(WCD_MBHC_MECH_DETECTION_TYPE, detection_type);
-		if ((mode == TYPEC_ACCESSORY_NONE) && !detection_type) {
+		if (mbhc->mbhc_cb->lock_sleep) {
 			if (unlikely((mbhc->mbhc_cb->lock_sleep(mbhc, true)) == false))
 				pr_warn("%s: failed to hold suspend\n", __func__);
 			else {
-				wcd_mbhc_swch_irq_handler(mbhc);
+				if (mbhc->current_plug == MBHC_PLUG_TYPE_NONE)
+					wcd_mbhc_swch_irq_handler(mbhc);
 				mbhc->mbhc_cb->lock_sleep(mbhc, false);
 			}
+		}
+	} else if (mode < TYPEC_MAX_ACCESSORY) {
+		if (mbhc->mbhc_cfg && mbhc->mbhc_cfg->uart_audio_sw_np) {
+			msm_cdc_pinctrl_select_sleep_state(mbhc->mbhc_cfg->uart_audio_sw_np);
+			dev_dbg(mbhc->component->dev, "%s: enable uart\n", __func__);
+		}
+		WCD_MBHC_REG_READ(WCD_MBHC_L_DET_EN, l_det_en);
+		WCD_MBHC_REG_READ(WCD_MBHC_MECH_DETECTION_TYPE, detection_type);
+		if ((mode == TYPEC_ACCESSORY_NONE) && !detection_type) {
+			if (mbhc->mbhc_cb->lock_sleep) {
+				if (unlikely((mbhc->mbhc_cb->lock_sleep(mbhc, true)) == false))
+					pr_warn("%s: failed to hold suspend\n", __func__);
+				else {
+					wcd_mbhc_swch_irq_handler(mbhc);
+					mbhc->mbhc_cb->lock_sleep(mbhc, false);
+				}
+			}
+#if IS_ENABLED(CONFIG_QCOM_WCD_USBSS_I2C)
 			wcd_usbss_switch_update(WCD_USBSS_AATC, WCD_USBSS_CABLE_DISCONNECT);
+#endif
 			dev_dbg(mbhc->component->dev, "leave, %s: mode = %lu\n", __func__, mode);
 		}
-#endif
 	} else if (mode == TYPEC_MAX_ACCESSORY) {
 		if (mbhc->mbhc_cb->surge_reset_routine)
 			mbhc->mbhc_cb->surge_reset_routine(mbhc);
@@ -1832,6 +1846,11 @@ int wcd_mbhc_start(struct wcd_mbhc *mbhc, struct wcd_mbhc_config *mbhc_cfg)
 			rc = -EINVAL;
 			goto err;
 		}
+		mbhc_cfg->uart_audio_sw_np = of_parse_phandle(card->dev->of_node,
+							"qcom,uart-audio-sw-gpio", 0);
+		if (!mbhc_cfg->uart_audio_sw_np)
+			dev_warn(card->dev, "%s: qcom,uart-audio-sw-gpio not found\n",
+				 __func__);
 	}
 
 	/* Disable moisture detect and duty cycle for WCD USB AATC HS*/

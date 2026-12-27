@@ -1467,16 +1467,11 @@
 };
 
 /*
- * DisplayPort out over USB-C (DP Alt Mode). mdss_dp0 is the DPU's DP
- * controller and drives the same shared QMP USB3+DP PHY (usb_1_qmpphy) as
- * the USB3 port. The FSA4480 mux on i2c5 routes the SBU/AUX lanes to DP and
- * pmic_glink_altmode takes the port out of USB mode, which is what lights an
- * HDMI/DP dock up.
+ * DisplayPort out over USB-C is kept disabled here (per sde-display.dtsi):
+ * Route A uses the vendor msm_drm.ko DP stack ("qcom,dp-display") rather than
+ * mainline msm_dp ("qcom,sm8450-dp"), and vendor DP requires dedicated vendor
+ * DT resource naming plus an altmode-glink HPD provider.
  */
-&mdss_dp0 {
-	status = "okay";
-};
-
 &mdss_dp0_out {
 	data-lanes = <0 1>;
 };

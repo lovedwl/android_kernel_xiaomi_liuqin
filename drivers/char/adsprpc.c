@@ -2530,10 +2530,13 @@ static void fastrpc_notify_drivers(struct fastrpc_apps *me, int cid)
 
 	spin_lock_irqsave(&me->hlock, irq_flags);
 	hlist_for_each_entry_safe(fl, n, &me->drivers, hn) {
-		if (fl->cid == cid)
-			fastrpc_notify_users(fl);
-		else if (fl->cid == NOTIF_DEV_CID)
+		if (fl->cid == cid) {
+			/* Match stock frpc-adsprpc.ko@0x320c0: queue SSR status & wake invokes. */
 			fastrpc_queue_pd_status(fl, cid, FASTRPC_DSP_SSR, 0);
+			fastrpc_notify_users(fl);
+		} else if (fl->cid == NOTIF_DEV_CID) {
+			fastrpc_queue_pd_status(fl, cid, FASTRPC_DSP_SSR, 0);
+		}
 	}
 	spin_unlock_irqrestore(&me->hlock, irq_flags);
 }
