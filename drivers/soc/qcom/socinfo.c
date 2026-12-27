@@ -247,6 +247,60 @@ struct qcom_socinfo {
 };
 
 static u32 soc_serial_number;
+static u32 soc_subset_parts;
+static const char *soc_sku;
+
+static const char *qcom_socinfo_fc_name(u32 fc)
+{
+	static const char *const ext_fc[] = {
+		[SOCINFO_FC_AA] = "AA",
+		[SOCINFO_FC_AB] = "AB",
+		[SOCINFO_FC_AC] = "AC",
+		[SOCINFO_FC_AD] = "AD",
+		[SOCINFO_FC_AE] = "AE",
+		[SOCINFO_FC_AF] = "AF",
+		[SOCINFO_FC_AG] = "AG",
+		[SOCINFO_FC_AH] = "AH",
+	};
+	static const char *const int_fc[] = {
+		"Y0", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7",
+	};
+	static const char *const subpart_fc[] = {
+		"W0", "W1", "W2", "W3", "W4", "W5", "W6", "W7",
+	};
+
+	if (fc >= SOCINFO_FC_AA && fc < ARRAY_SIZE(ext_fc) && ext_fc[fc])
+		return ext_fc[fc];
+	if (fc >= 0xf1 && fc <= 0xf8)
+		return int_fc[fc - 0xf1];
+	if (fc >= 0xd1 && fc <= 0xd8)
+		return subpart_fc[fc - 0xd1];
+	return NULL;
+}
+
+static ssize_t subset_parts_show(struct device *dev,
+				 struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%x\n", soc_subset_parts);
+}
+static DEVICE_ATTR_RO(subset_parts);
+
+static ssize_t sku_show(struct device *dev,
+			struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%s\n", soc_sku ? soc_sku : "Unknown");
+}
+static DEVICE_ATTR_RO(sku);
+
+static struct attribute *qcom_socinfo_attrs[] = {
+	&dev_attr_subset_parts.attr,
+	&dev_attr_sku.attr,
+	NULL,
+};
+
+static const struct attribute_group qcom_socinfo_attr_group = {
+	.attrs = qcom_socinfo_attrs,
+};
 
 struct soc_id {
 	unsigned int id;
@@ -941,6 +995,43 @@ static int qcom_socinfo_probe(struct platform_device *pdev)
 		if (!qs->attr.serial_number)
 			return -ENOMEM;
 	}
+
+	/*
+	 * Expose /sys/devices/soc0/{subset_parts,sku} matching Qualcomm's
+	 * vendor socinfo ABI so SDM's libdisplayskuutils.so detects active
+	 * display hardware instead of falling back to HWInfoDefault (null).
+	 */
+	soc_subset_parts = 0;
+	if (le32_to_cpu(info->fmt) >= SOCINFO_VERSION(0, 14) &&
+	    offsetofend(struct socinfo, nsubset_parts_array_offset) <= item_size) {
+		u32 num_parts = le32_to_cpu(info->num_subset_parts);
+		u32 offset = le32_to_cpu(info->nsubset_parts_array_offset);
+
+		if (offset && num_parts && num_parts <= 32 &&
+		    offset <= item_size &&
+		    num_parts * sizeof(__le32) <= item_size - offset) {
+			const __le32 *parts = (const __le32 *)((const u8 *)info + offset);
+			u32 i;
+
+			for (i = 0; i < num_parts; i++) {
+				if (le32_to_cpu(parts[i]))
+					soc_subset_parts |= BIT(i);
+			}
+		}
+	}
+
+	soc_sku = NULL;
+	if (le32_to_cpu(info->fmt) >= SOCINFO_VERSION(0, 16) &&
+	    offsetofend(struct socinfo, pcode) <= item_size) {
+		const char *fc = qcom_socinfo_fc_name(le32_to_cpu(info->feature_code));
+
+		if (qs->attr.machine && fc)
+			soc_sku = devm_kasprintf(&pdev->dev, GFP_KERNEL, "%s-%u-%s",
+						 qs->attr.machine,
+						 le32_to_cpu(info->pcode), fc);
+	}
+
+	qs->attr.custom_attr_group = &qcom_socinfo_attr_group;
 
 	qs->soc_dev = soc_device_register(&qs->attr);
 	if (IS_ERR(qs->soc_dev))
