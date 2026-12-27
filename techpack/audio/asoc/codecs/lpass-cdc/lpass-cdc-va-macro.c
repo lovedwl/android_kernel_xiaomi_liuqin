@@ -2581,9 +2581,22 @@ static int lpass_cdc_va_macro_probe(struct platform_device *pdev)
 	}
 
 	if (!of_find_property(pdev->dev.of_node, dmic_clk_div_factor, &prop_size)) {
-		dev_err(&pdev->dev,
-			"%s: could not find clk_div_factor entry in dt\n",
-			__func__);
+		u32 sample_rate = 0;
+
+		if (!of_property_read_u32(pdev->dev.of_node,
+					  "qcom,va-dmic-sample-rate",
+					  &sample_rate) &&
+		    sample_rate && (9600000 % sample_rate == 0)) {
+			u32 div = 9600000 / sample_rate;
+
+			for (i = 0; i < MIC_PAIR_MAX; i++)
+				lpass_cdc_va_macro_update_clk_div_factor(
+						div, va_priv, i, false);
+		} else {
+			dev_dbg(&pdev->dev,
+				"%s: could not find clk_div_factor entry in dt\n",
+				__func__);
+		}
 	} else {
 		temp = devm_kzalloc(&pdev->dev, prop_size, GFP_KERNEL);
 		if (!temp)

@@ -4045,7 +4045,7 @@ int cs35l41_probe(struct cs35l41_private *cs35l41,
 		if (ret < 0) {
 			dev_err(cs35l41->dev,
 				"Failed to apply A0 errata patch %d\n", ret);
-			goto err;
+			goto err_otp;
 		}
 		break;
 	case CS35L41_REVID_B0:
@@ -4058,7 +4058,7 @@ int cs35l41_probe(struct cs35l41_private *cs35l41,
 		if (ret < 0) {
 			dev_err(cs35l41->dev,
 				"Failed to apply B0 errata patch %d\n", ret);
-			goto err;
+			goto err_otp;
 		}
 		break;
 	case CS35L41_REVID_B2:
@@ -4070,7 +4070,7 @@ int cs35l41_probe(struct cs35l41_private *cs35l41,
 		if (ret < 0) {
 			dev_err(cs35l41->dev,
 				"Failed to apply B2 errata patch %d\n", ret);
-			goto err;
+			goto err_otp;
 		}
 
 		if (cs35l41->pdata.hibernate_enable)

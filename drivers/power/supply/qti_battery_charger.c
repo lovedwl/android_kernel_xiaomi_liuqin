@@ -1337,6 +1337,7 @@ static void handle_notification(struct battery_chg_dev *bcdev, void *data,
 	case BC_XM_STATUS_GET:
 		schedule_delayed_work(&bcdev->xm_prop_change_work, 0);
 		schedule_work(&bcdev->pen_notifier_work);
+		pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
 		break;
 	default:
 		break;
@@ -1550,6 +1551,16 @@ static ssize_t quick_charge_type_show(const struct class *c,
 	if ((batt_health == POWER_SUPPLY_HEALTH_COLD) || (batt_health == POWER_SUPPLY_HEALTH_WARM) 
 		|| (batt_health == POWER_SUPPLY_HEALTH_OVERHEAT) || (batt_health == POWER_SUPPLY_HEALTH_OVERVOLTAGE))
 		return scnprintf(buf, PAGE_SIZE, "%u", result);
+
+	/* Match stock quick_charge_type_show@0xe3c4: zero when discharging & conn_temp >= 60.1C */
+	if (!read_property_id(bcdev, pst, BATT_STATUS) &&
+	    pst->prop[BATT_STATUS] == POWER_SUPPLY_STATUS_DISCHARGING) {
+		struct psy_state *xm_pst = &bcdev->psy_list[PSY_TYPE_XM];
+
+		if (!read_property_id(bcdev, xm_pst, XM_PROP_CONNECTOR_TEMP) &&
+		    (int)xm_pst->prop[XM_PROP_CONNECTOR_TEMP] >= 601)
+			return scnprintf(buf, PAGE_SIZE, "%u", result);
+	}
 
 	pst = &bcdev->psy_list[PSY_TYPE_USB];
 	rc = read_property_id(bcdev, pst, USB_ONLINE);
@@ -3630,12 +3641,14 @@ static ssize_t request_vdm_cmd_store(const struct class *c,
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
 						battery_class);
-	int cmd, ret;
-	unsigned char buffer[64];
-	unsigned char data[32];
-	int ccount;
+	int cmd = 0, ret;
+	unsigned char buffer[64] = { 0 };
+	unsigned char data[32] = { 0 };
+	int ccount = 0;
 
-	ret = sscanf(buf, "%d,%s\n", &cmd, buffer);
+	ret = sscanf(buf, "%d,%63s", &cmd, buffer);
+	if (ret != 2)
+		return -EINVAL;
 
 	StringToHex(buffer, data, &ccount);
 	usbpd_request_vdm_cmd(bcdev, cmd, (unsigned int *)data);
