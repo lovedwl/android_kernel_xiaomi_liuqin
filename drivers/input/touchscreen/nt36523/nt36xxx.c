@@ -1071,6 +1071,28 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 		goto XFER_ERROR;
 	}
 
+	/*
+	 * Stock nt36532_touch.ko (nvt_ts_work_func @ 0x476b0):
+	 * 1) Drop TDDI 0x77 busy frames without releasing active touch slots
+	 *    (otherwise finger_cnt == 0 lifts all fingers mid-drag).
+	 * 2) Verify the 8-bit two's-complement checksum over point_data[1..64]
+	 *    against point_data[65] so corrupted SPI reads never inject phantom
+	 *    taps or false finger lifts.
+	 */
+	if (point_data[1] == 0x77 && point_data[2] == 0x77 &&
+	    point_data[3] == 0x77 && point_data[4] == 0x77 &&
+	    point_data[5] == 0x77 && point_data[6] == 0x77)
+		goto XFER_ERROR;
+
+	{
+		uint8_t csum = 0;
+
+		for (i = 1; i <= 64; i++)
+			csum += point_data[i];
+		if ((uint8_t)(csum + point_data[65]) != 0)
+			goto XFER_ERROR;
+	}
+
 	/* While suspended only wake-up gesture events are parsed (stock 0x476b0). */
 	if (!READ_ONCE(ts->touch_awake)) {
 		nvt_ts_wakeup_gesture_report(point_data[1] >> 3, point_data);
