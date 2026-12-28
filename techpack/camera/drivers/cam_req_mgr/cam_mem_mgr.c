@@ -6,6 +6,7 @@
 
 #include <linux/module.h>
 #include <linux/types.h>
+#include <linux/fdtable.h>
 #include <linux/mutex.h>
 #include <linux/slab.h>
 #include <linux/dma-buf.h>
@@ -791,7 +792,8 @@ static int cam_mem_util_buffer_alloc(size_t len, uint32_t flags,
 	*fd = dma_buf_fd(*dmabuf, O_CLOEXEC);
 	if (*fd < 0) {
 		CAM_ERR(CAM_MEM, "get fd fail, *fd=%d", *fd);
-		rc = -EINVAL;
+		rc = *fd;
+		dma_buf_put(*dmabuf);
 		goto put_buf;
 	}
 
@@ -930,6 +932,8 @@ int cam_mem_mgr_alloc_and_map(struct cam_mem_mgr_alloc_cmd *cmd)
 	uintptr_t kvaddr = 0;
 	size_t klen;
 	unsigned long i_ino = 0;
+	enum cam_smmu_region_id region = CAM_SMMU_REGION_IO;
+	bool hw_mapped = false;
 
 	if (!atomic_read(&cam_mem_mgr_state)) {
 		CAM_ERR(CAM_MEM, "failed. mem_mgr not initialized");
@@ -984,8 +988,6 @@ int cam_mem_mgr_alloc_and_map(struct cam_mem_mgr_alloc_cmd *cmd)
 		(cmd->flags & CAM_MEM_FLAG_HW_SHARED_ACCESS) ||
 		(cmd->flags & CAM_MEM_FLAG_PROTECTED_MODE)) {
 
-		enum cam_smmu_region_id region;
-
 		if (cmd->flags & CAM_MEM_FLAG_HW_READ_WRITE)
 			region = CAM_SMMU_REGION_IO;
 
@@ -1018,6 +1020,7 @@ int cam_mem_mgr_alloc_and_map(struct cam_mem_mgr_alloc_cmd *cmd)
 			}
 			goto map_hw_fail;
 		}
+		hw_mapped = true;
 	}
 
 	mutex_lock(&tbl.bufq[idx].q_lock);
@@ -1073,9 +1076,18 @@ int cam_mem_mgr_alloc_and_map(struct cam_mem_mgr_alloc_cmd *cmd)
 
 map_kernel_fail:
 	mutex_unlock(&tbl.bufq[idx].q_lock);
+	if (hw_mapped) {
+		int i;
+
+		for (i = 0; i < cmd->num_hdl; i++)
+			cam_smmu_unmap_user_iova(cmd->mmu_hdls[i], fd, dmabuf,
+				region);
+	}
 map_hw_fail:
 	cam_mem_put_slot(idx);
 slot_fail:
+	if (fd >= 0)
+		close_fd(fd);
 	dma_buf_put(dmabuf);
 	return rc;
 }

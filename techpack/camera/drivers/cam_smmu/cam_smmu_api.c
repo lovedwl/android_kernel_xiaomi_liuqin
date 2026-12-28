@@ -182,7 +182,7 @@ struct cam_iommu_cb_set {
 	u32 cb_num;
 	u32 cb_init_count;
 	struct work_struct smmu_work;
-	struct mutex payload_list_lock;
+	spinlock_t payload_list_lock;
 	struct list_head payload_list;
 	u32 non_fatal_fault;
 	struct dentry *dentry;
@@ -543,42 +543,44 @@ static void cam_smmu_page_fault_work(struct work_struct *work)
 	struct cam_smmu_work_payload *payload;
 	uint32_t buf_info;
 	struct cam_smmu_pf_info pf_info;
+	unsigned long flags;
 
-	mutex_lock(&iommu_cb_set.payload_list_lock);
-	if (list_empty(&iommu_cb_set.payload_list)) {
-		CAM_ERR(CAM_SMMU, "Payload list empty");
-		mutex_unlock(&iommu_cb_set.payload_list_lock);
-		return;
-	}
-
-	payload = list_first_entry(&iommu_cb_set.payload_list,
-		struct cam_smmu_work_payload,
-		list);
-	list_del(&payload->list);
-	mutex_unlock(&iommu_cb_set.payload_list_lock);
-
-	cam_check_iommu_faults(payload->domain, &pf_info);
-
-	/* Dereference the payload to call the handler */
-	idx = payload->idx;
-	buf_info = cam_smmu_find_closest_mapping(idx, (void *)payload->iova);
-	if (buf_info != 0)
-		CAM_INFO(CAM_SMMU, "closest buf 0x%x idx %d", buf_info, idx);
-
-	pf_info.domain = payload->domain;
-	pf_info.dev    = payload->dev;
-	pf_info.iova  = payload->iova;
-	pf_info.flags = payload->flags;
-	pf_info.buf_info = buf_info;
-
-	for (j = 0; j < CAM_SMMU_CB_MAX; j++) {
-		if ((iommu_cb_set.cb_info[idx].handler[j])) {
-			pf_info.token = iommu_cb_set.cb_info[idx].token[j];
-			iommu_cb_set.cb_info[idx].handler[j](&pf_info);
+	while (1) {
+		spin_lock_irqsave(&iommu_cb_set.payload_list_lock, flags);
+		if (list_empty(&iommu_cb_set.payload_list)) {
+			spin_unlock_irqrestore(&iommu_cb_set.payload_list_lock, flags);
+			return;
 		}
+
+		payload = list_first_entry(&iommu_cb_set.payload_list,
+			struct cam_smmu_work_payload,
+			list);
+		list_del(&payload->list);
+		spin_unlock_irqrestore(&iommu_cb_set.payload_list_lock, flags);
+
+		cam_check_iommu_faults(payload->domain, &pf_info);
+
+		/* Dereference the payload to call the handler */
+		idx = payload->idx;
+		buf_info = cam_smmu_find_closest_mapping(idx, (void *)payload->iova);
+		if (buf_info != 0)
+			CAM_INFO(CAM_SMMU, "closest buf 0x%x idx %d", buf_info, idx);
+
+		pf_info.domain = payload->domain;
+		pf_info.dev    = payload->dev;
+		pf_info.iova  = payload->iova;
+		pf_info.flags = payload->flags;
+		pf_info.buf_info = buf_info;
+
+		for (j = 0; j < CAM_SMMU_CB_MAX; j++) {
+			if ((iommu_cb_set.cb_info[idx].handler[j])) {
+				pf_info.token = iommu_cb_set.cb_info[idx].token[j];
+				iommu_cb_set.cb_info[idx].handler[j](&pf_info);
+			}
+		}
+		cam_smmu_dump_cb_info(idx);
+		kfree(payload);
 	}
-	cam_smmu_dump_cb_info(idx);
-	kfree(payload);
 }
 
 static void cam_smmu_dump_cb_info(int idx)
@@ -850,6 +852,7 @@ static int cam_smmu_iommu_fault_handler(struct iommu_domain *domain,
 	char *cb_name;
 	int idx;
 	struct cam_smmu_work_payload *payload;
+	unsigned long irq_flags;
 
 	if (!token) {
 		CAM_ERR(CAM_SMMU,
@@ -890,11 +893,11 @@ static int cam_smmu_iommu_fault_handler(struct iommu_domain *domain,
 	payload->token = token;
 	payload->idx = idx;
 
-	mutex_lock(&iommu_cb_set.payload_list_lock);
+	spin_lock_irqsave(&iommu_cb_set.payload_list_lock, irq_flags);
 	list_add_tail(&payload->list, &iommu_cb_set.payload_list);
-	mutex_unlock(&iommu_cb_set.payload_list_lock);
+	spin_unlock_irqrestore(&iommu_cb_set.payload_list_lock, irq_flags);
 
-	cam_smmu_page_fault_work(&iommu_cb_set.smmu_work);
+	schedule_work(&iommu_cb_set.smmu_work);
 
 	return -ENOSYS;
 }
@@ -1912,7 +1915,7 @@ int cam_smmu_reserve_buf_region(enum cam_smmu_region_id region,
 	struct cam_smmu_region_info *region_info = NULL;
 	bool *is_buf_allocated;
 	bool region_supported;
-	size_t size = 0;
+	ssize_t size = 0;
 	int idx;
 	int rc = 0;
 	int prot = 0;
@@ -2001,10 +2004,11 @@ int cam_smmu_reserve_buf_region(enum cam_smmu_region_id region,
 		buf_info->table->sgl,
 		buf_info->table->orig_nents,
 		prot);
-	if (region_info->iova_len < size) {
+	if (size <= 0 || region_info->iova_len < (size_t)size) {
 		CAM_ERR(CAM_SMMU,
-			"IOMMU mapping failed for size=%zu available iova_len=%zu",
+			"IOMMU mapping failed for size=%zd available iova_len=%zu",
 			size, region_info->iova_len);
+		rc = (size < 0) ? (int)size : -EIO;
 		goto err_unmap_sg;
 	}
 
@@ -2117,7 +2121,7 @@ static int cam_smmu_map_buffer_validate(struct dma_buf *buf,
 	struct dma_buf_attachment *attach = NULL;
 	struct sg_table *table = NULL;
 	struct iommu_domain *domain;
-	size_t size = 0;
+	ssize_t size = 0;
 	unsigned long iova = 0;
 	int rc = 0;
 	struct timespec64 ts1, ts2;
@@ -2180,15 +2184,14 @@ static int cam_smmu_map_buffer_validate(struct dma_buf *buf,
 
 		if (size < 0) {
 			CAM_ERR(CAM_SMMU, "IOMMU mapping failed");
-			rc = cam_smmu_free_iova(iova,
-				size, iommu_cb_set.cb_info[idx].handle);
-			if (rc)
+			rc = (int)size;
+			if (cam_smmu_free_iova(iova,
+				*len_ptr, iommu_cb_set.cb_info[idx].handle))
 				CAM_ERR(CAM_SMMU, "IOVA free failed");
-			rc = -ENOMEM;
 			goto err_unmap_sg;
 		} else {
 			CAM_DBG(CAM_SMMU,
-				"iommu_map_sg returned iova=%pK, size=%zu",
+				"iommu_map_sg returned iova=%pK, size=%zd",
 				iova, size);
 			*paddr_ptr = iova;
 			*len_ptr = size;
@@ -4536,7 +4539,7 @@ static int cam_smmu_component_bind(struct device *dev,
 	struct device *master_dev, void *data)
 {
 	INIT_WORK(&iommu_cb_set.smmu_work, cam_smmu_page_fault_work);
-	mutex_init(&iommu_cb_set.payload_list_lock);
+	spin_lock_init(&iommu_cb_set.payload_list_lock);
 	INIT_LIST_HEAD(&iommu_cb_set.payload_list);
 	cam_smmu_create_debug_fs();
 

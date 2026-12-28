@@ -479,6 +479,7 @@ static int msm_gem_get_iova_locked(struct drm_gem_object *obj,
 				DRM_ERROR("dma_buf_attach failure, err=%ld\n",
 						PTR_ERR(obj->import_attach));
 				ret = PTR_ERR(obj->import_attach);
+				obj->import_attach = NULL;
 				return ret;
 			}
 			/*
@@ -1330,29 +1331,38 @@ int msm_gem_get_buffer(struct drm_gem_object *gem,
 	size = PAGE_ALIGN(gem->size);
 	if (size < (align_size + GUARD_BYTES)) {
 		DRM_ERROR("invalid gem size");
-		goto exit;
+		return -EINVAL;
 	}
 
-	msm_gem_smmu_address_space_get(dev, MSM_SMMU_DOMAIN_UNSECURE);
+	{
+		struct msm_gem_address_space *aspace =
+			msm_gem_smmu_address_space_get(dev, MSM_SMMU_DOMAIN_UNSECURE);
 
-	if (PTR_ERR(msm_gem->aspace) == -ENODEV) {
-		DRM_DEBUG("IOMMU not present, relying on VRAM.");
-	} else if (IS_ERR_OR_NULL(msm_gem->aspace)) {
-		ret = PTR_ERR(msm_gem->aspace);
-		DRM_ERROR("failed to get aspace");
-		goto exit;
+		if (IS_ERR(aspace)) {
+			if (PTR_ERR(aspace) == -ENODEV) {
+				DRM_DEBUG("IOMMU not present, relying on VRAM.");
+			} else {
+				ret = PTR_ERR(aspace);
+				DRM_ERROR("failed to get aspace ret %d", ret);
+				return ret;
+			}
+		} else {
+			msm_gem->aspace = aspace;
+		}
 	}
 
 	ret = msm_gem_get_iova(gem, msm_gem->aspace, &msm_gem->iova);
 	if (ret) {
 		DRM_ERROR("failed to get the iova ret %d", ret);
-		goto exit;
+		return ret;
 	}
 
 	msm_gem_get_vaddr(gem);
 	if (IS_ERR_OR_NULL(msm_gem->vaddr)) {
+		ret = msm_gem->vaddr ? PTR_ERR(msm_gem->vaddr) : -ENOMEM;
 		DRM_ERROR("failed to get vaddr");
-		goto exit;
+		msm_gem_put_iova(gem, msm_gem->aspace);
+		return ret;
 	}
 
 	iova_aligned = (msm_gem->iova + GUARD_BYTES) & ALIGNED_OFFSET;
@@ -1360,9 +1370,4 @@ int msm_gem_get_buffer(struct drm_gem_object *gem,
 	msm_gem->iova = msm_gem->iova + msm_gem->offset;
 
 	return 0;
-
-exit:
-	msm_gem_put_buffer(gem);
-
-	return ret;
 }

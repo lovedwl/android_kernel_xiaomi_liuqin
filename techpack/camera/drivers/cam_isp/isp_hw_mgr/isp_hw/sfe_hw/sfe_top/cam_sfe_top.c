@@ -269,7 +269,7 @@ static void cam_sfe_top_print_debug_reg_info(
 	soc_info = common_data->soc_info;
 	num_reg = common_data->common_reg->num_debug_registers;
 	mem_base = soc_info->reg_map[SFE_CORE_BASE_IDX].mem_base;
-	reg_val    = kcalloc(num_reg, sizeof(uint32_t), GFP_KERNEL);
+	reg_val    = kcalloc(num_reg, sizeof(uint32_t), GFP_ATOMIC);
 	if (!reg_val)
 		return;
 

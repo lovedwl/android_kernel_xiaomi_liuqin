@@ -4078,16 +4078,19 @@ static void _sde_cp_crtc_set_ltm_buffer(struct sde_crtc *sde_crtc, void *cfg)
 
 	return;
 exit:
-	for (j = 0; j < i; j++) {
-		if (sde_crtc->ltm_buffers[i]->aspace)
-			msm_gem_put_iova(sde_crtc->ltm_buffers[i]->gem,
-				sde_crtc->ltm_buffers[i]->aspace);
-		if (sde_crtc->ltm_buffers[i]->gem)
-			msm_gem_put_vaddr(sde_crtc->ltm_buffers[i]->gem);
-		if (sde_crtc->ltm_buffers[i]->fb)
-			drm_framebuffer_put(sde_crtc->ltm_buffers[i]->fb);
-		kfree(sde_crtc->ltm_buffers[i]);
-		sde_crtc->ltm_buffers[i] = NULL;
+	for (j = 0; j < LTM_BUFFER_SIZE; j++) {
+		if (!sde_crtc->ltm_buffers[j])
+			continue;
+		if (sde_crtc->ltm_buffers[j]->aspace)
+			msm_gem_put_iova(sde_crtc->ltm_buffers[j]->gem,
+				sde_crtc->ltm_buffers[j]->aspace);
+		if (sde_crtc->ltm_buffers[j]->gem &&
+				!IS_ERR_OR_NULL(sde_crtc->ltm_buffers[j]->kva))
+			msm_gem_put_vaddr(sde_crtc->ltm_buffers[j]->gem);
+		if (sde_crtc->ltm_buffers[j]->fb)
+			drm_framebuffer_put(sde_crtc->ltm_buffers[j]->fb);
+		kfree(sde_crtc->ltm_buffers[j]);
+		sde_crtc->ltm_buffers[j] = NULL;
 	}
 }
 
