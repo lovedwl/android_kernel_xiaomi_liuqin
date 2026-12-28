@@ -1140,7 +1140,7 @@ static void  set_pwr_srcs_status(struct bt_power_vreg_data *handle)
 		bt_power_src_status[ldo_index] =
 			DEFAULT_INVALID_VALUE;
 		if (handle->is_enabled &&
-			(regulator_is_enabled(handle->reg))) {
+			(regulator_is_enabled(handle->reg) > 0)) {
 			bt_power_src_status[ldo_index] =
 				(int)regulator_get_voltage(handle->reg);
 			pr_err("%s(%p) value(%d)\n", handle->name,

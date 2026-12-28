@@ -765,11 +765,11 @@
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
-		/* FPC1264 VDD: retain the validated 2960000-3008000 uV HPM range. */
+		/* FPC1552 VDD (3.3V): align to pmic5_pldo 8mV steps (3296000/3304000 uV). */
 		pm8350c_l9: ldo9 {
 			regulator-name = "pm8350c_l9";
-			regulator-min-microvolt = <2960000>;
-			regulator-max-microvolt = <3008000>;
+			regulator-min-microvolt = <3296000>;
+			regulator-max-microvolt = <3304000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
@@ -2111,26 +2111,39 @@
 };
 
 /*
- * Fingerprint sensor FPC1264 on chip select 0 of QUPv3 wrapper 1's
- * third serial engine (spi10 / spi@a88000).
- * Interrupt line is GPIO 40, reset line is GPIO 41, and power is fed from
- * pm8350c_l9 (LDO9, strictly locked to 3.0 V, 2960000-3008000 uV).
+ * Fingerprint FPC1552 side-mounted sensor: fpc1552.ko is a platform_driver
+ * (fpc,fpc1020) controlling GPIO40 IRQ / GPIO41 reset via sysfs while SPI/TA
+ * communication runs inside QTEE (fpcliu). Keep DT nodes on /soc as platform
+ * devices to match soc:fingerprint_fpc sysfs labels and HAL modalias lookup.
  */
 &spi10 {
-	status = "okay";
-	pinctrl-0 = <&qup_spi10_data_clk>, <&qup_spi10_cs>;
-	pinctrl-names = "default";
+	/* QUPv3 SE10 SPI is owned exclusively by QTEE (fpcliu TA); keep disabled in HLOS. */
+	status = "disabled";
+};
 
-	fingerprint@0 {
+&soc {
+	fingerprint_fpc {
+		status = "okay";
 		compatible = "fpc,fpc1020";
-		reg = <0>;
-		spi-max-frequency = <8000000>;
 		interrupt-parent = <&tlmm>;
-		interrupts = <40 IRQ_TYPE_EDGE_RISING>;
-		reset-gpios = <&tlmm 41 GPIO_ACTIVE_LOW>;
-		vdd-supply = <&pm8350c_l9>;
-		pinctrl-0 = <&fingerprint_irq>, <&fingerprint_rst>;
-		pinctrl-names = "default";
+		interrupts = <40 IRQ_TYPE_NONE>;
+		fpc,gpio_rst = <&tlmm 41 0>;
+		fpc,gpio_irq = <&tlmm 40 0>;
+		fp_vdd_vreg-supply = <&pm8350c_l9>;
+		pinctrl-names = "fpc1020_reset_reset", "fpc1020_reset_active", "fpc1020_irq_active";
+		pinctrl-0 = <&fp_reset_reset>;
+		pinctrl-1 = <&fp_reset_active>;
+		pinctrl-2 = <&fp_irq_active>;
+	};
+
+	xiaomi_fingerprint {
+		status = "okay";
+		compatible = "xiaomi-fingerprint";
+		fingerprint,name = "xiaomi-fingerprint";
+	};
+
+	fingerprint-screen {
+		panel = <&dsi_m81_42_02_0b_panel>;
 	};
 };
 
@@ -2138,19 +2151,28 @@
 	gpio-reserved-ranges = <28 4>;
 	status = "okay";
 
-	fingerprint_irq: fingerprint-irq-state {
-		pins = "gpio40";
+	fp_reset_reset: fp-reset-reset-state {
+		pins = "gpio41";
 		function = "gpio";
-		bias-pull-down;
-		input-enable;
+		drive-strength = <2>;
+		bias-disable;
+		output-low;
 	};
 
-	fingerprint_rst: fingerprint-rst-state {
+	fp_reset_active: fp-reset-active-state {
 		pins = "gpio41";
 		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;
 		output-high;
+	};
+
+	fp_irq_active: fp-irq-active-state {
+		pins = "gpio40";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+		input-enable;
 	};
 
 	cam_sensor_mclk2_active: cam-sensor-mclk2-active-state {

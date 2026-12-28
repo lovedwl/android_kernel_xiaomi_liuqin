@@ -515,6 +515,10 @@ static ssize_t power_ctrl_get(struct device *device,
     int enabled;
     struct fpc1020_data *fpc1020 = dev_get_drvdata(device);
     mutex_lock(&fpc1020->lock);
+    if (IS_ERR_OR_NULL(vreg)) {
+        mutex_unlock(&fpc1020->lock);
+        return -ENODEV;
+    }
     enabled = regulator_is_enabled(vreg);
     mutex_unlock(&fpc1020->lock);
     return scnprintf(buffer, PAGE_SIZE, "%i\n", enabled);
@@ -528,6 +532,10 @@ static ssize_t power_ctrl_set(struct device *device,
     int voltage, enabled;
     struct fpc1020_data *fpc1020 = dev_get_drvdata(device);
     mutex_lock(&fpc1020->lock);
+    if (IS_ERR_OR_NULL(vreg)) {
+        mutex_unlock(&fpc1020->lock);
+        return -ENODEV;
+    }
     if (!strncmp(buf, "enable", strlen("enable"))) {
         enabled = regulator_is_enabled(vreg);
         if (enabled <= 0) {
@@ -634,14 +642,17 @@ static int device_prepare(struct fpc1020_data *fpc1020, bool enable)
 
         if (power_cfg == 1) {
             pr_info("Try to enable fp_vdd_vreg\n");
-            vreg = regulator_get(dev, "fp_vdd_vreg");
+            if (IS_ERR_OR_NULL(vreg))
+                vreg = regulator_get(dev, "fp_vdd_vreg");
 
-            if (vreg == NULL) {
-                dev_err(dev, "fp_vdd_vreg regulator get failed!\n");
+            if (IS_ERR_OR_NULL(vreg)) {
+                rc = vreg ? PTR_ERR(vreg) : -ENODEV;
+                dev_err(dev, "fp_vdd_vreg regulator get failed (%d)!\n", rc);
+                vreg = NULL;
                 goto exit;
             }
 
-            if (regulator_is_enabled(vreg)) {
+            if (regulator_is_enabled(vreg) > 0) {
                 pr_info("fp_vdd_vreg is already enabled!\n");
             } else {
                 rc = regulator_set_load(vreg, 100000);
@@ -691,11 +702,12 @@ static int device_prepare(struct fpc1020_data *fpc1020, bool enable)
 		usleep_range(PWR_ON_SLEEP_MIN_US, PWR_ON_SLEEP_MAX_US);
 
         if (power_cfg == 1) {
-            //disable 3.3V?
-            rc = regulator_disable(vreg);
-            if (rc) {
-                dev_dbg(dev, "fpc vreg disable failed. \n");
-                goto exit;
+            if (!IS_ERR_OR_NULL(vreg)) {
+                rc = regulator_disable(vreg);
+                if (rc) {
+                    dev_dbg(dev, "fpc vreg disable failed. \n");
+                    goto exit;
+                }
             }
         } else {
             rc = vreg_setup(fpc1020, "vdd_ana", false);
@@ -960,11 +972,8 @@ static irqreturn_t fpc1020_irq_handler(int irq, void *handle)
 
 	sysfs_notify(&fpc1020->dev->kobj, NULL, dev_attr_irq.attr.name);
 	if (fpc1020->wait_finger_down && fpc1020->fb_black && fpc1020->prepared) {
-		pr_info("%s enter fingerdown & fb_black then schedule_work\n", __func__);
+		pr_debug("%s: fingerdown while fb_black\n", __func__);
 		fpc1020->wait_finger_down = false;
-#ifndef FPC_DRM_INTERFACE_WA
-		schedule_work(&fpc1020->work);
-#endif
 	}
 
 	return IRQ_HANDLED;

@@ -227,7 +227,7 @@ int sde_rot_enable_vreg(struct sde_vreg *in_vreg, int num_vreg, int enable)
 					in_vreg[i].vreg_name, rc);
 				goto vreg_set_opt_mode_fail;
 			}
-			need_sleep = !regulator_is_enabled(in_vreg[i].vreg);
+			need_sleep = (regulator_is_enabled(in_vreg[i].vreg) <= 0);
 			if (in_vreg[i].pre_on_sleep && need_sleep)
 				usleep_range(in_vreg[i].pre_on_sleep * 1000,
 					in_vreg[i].pre_on_sleep * 1000);
