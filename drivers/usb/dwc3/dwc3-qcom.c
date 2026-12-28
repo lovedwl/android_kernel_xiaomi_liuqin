@@ -752,6 +752,16 @@ static int dwc3_qcom_pm_suspend(struct device *dev)
 	bool wakeup = device_may_wakeup(dev);
 	int ret;
 
+	/*
+	 * Do not tear down an actively configured USB peripheral session
+	 * (e.g. live ADB/MTP link) during system suspend.  When unplugged
+	 * (NOTATTACHED/POWERED) or bus-suspended (USB_STATE_SUSPENDED),
+	 * gadget->state != USB_STATE_CONFIGURED and deep suspend proceeds.
+	 */
+	if (dwc->current_dr_role == DWC3_GCTL_PRTCAP_DEVICE &&
+	    dwc->gadget && dwc->gadget->state == USB_STATE_CONFIGURED)
+		return -EBUSY;
+
 	ret = dwc3_pm_suspend(&qcom->dwc);
 	if (ret)
 		return ret;
