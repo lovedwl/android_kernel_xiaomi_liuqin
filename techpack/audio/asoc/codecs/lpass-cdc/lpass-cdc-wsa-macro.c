@@ -3539,11 +3539,17 @@ static int lpass_cdc_wsa_macro_core_vote(void *handle, bool enable)
 	}
 
 	if (enable) {
-		pm_runtime_get_sync(wsa_priv->dev);
-		if (lpass_cdc_check_core_votes(wsa_priv->dev))
+		rc = pm_runtime_get_sync(wsa_priv->dev);
+		if (rc < 0) {
+			pm_runtime_put_noidle(wsa_priv->dev);
+			return rc;
+		}
+		if (lpass_cdc_check_core_votes(wsa_priv->dev)) {
 			rc = 0;
-		else
+		} else {
+			pm_runtime_put_autosuspend(wsa_priv->dev);
 			rc = -ENOTSYNC;
+		}
 	} else {
 		pm_runtime_put_autosuspend(wsa_priv->dev);
 		pm_runtime_mark_last_busy(wsa_priv->dev);

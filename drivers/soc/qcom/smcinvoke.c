@@ -241,6 +241,7 @@ struct smcinvoke_cb_txn {
 	struct smcinvoke_tzcb_req *cb_req;
 	size_t cb_req_bytes;
 	struct file **filp_to_release;
+	struct file *filp_storage[SMCI_OBJECT_COUNTS_MAX_OO];
 	struct hlist_node hash;
 	struct kref ref_cnt;
 };
@@ -861,6 +862,7 @@ static void delete_cb_txn_locked(struct kref *kref)
 	if (SMCI_OBJECT_OP_METHODID(cb_txn->cb_req->hdr.op) == SMCI_OBJECT_OP_RELEASE)
 		release_tzhandle_locked(cb_txn->cb_req->hdr.tzhandle);
 
+	release_filp(cb_txn->filp_to_release, SMCI_OBJECT_COUNTS_MAX_OO);
 	kfree(cb_txn->cb_req);
 	hash_del(&cb_txn->hash);
 	kfree(cb_txn);
@@ -930,8 +932,12 @@ static uint16_t get_server_id(int cb_server_fd)
 	struct smcinvoke_file_data *svr_cxt = NULL;
 	struct file *tmp_filp = fget(cb_server_fd);
 
-	if (!tmp_filp || !FILE_IS_REMOTE_OBJ(tmp_filp))
+	if (!tmp_filp)
 		return server_id;
+	if (!FILE_IS_REMOTE_OBJ(tmp_filp)) {
+		fput(tmp_filp);
+		return server_id;
+	}
 
 	svr_cxt = tmp_filp->private_data;
 	if (svr_cxt && svr_cxt->context_type == SMCINVOKE_OBJ_TYPE_SERVER)
@@ -1447,7 +1453,7 @@ static void process_tzcb_req(void *buf, size_t buf_len, struct file **arr_filp)
 	cb_txn->state = SMCINVOKE_REQ_PLACED;
 	cb_txn->cb_req = cb_req;
 	cb_txn->cb_req_bytes = buf_len;
-	cb_txn->filp_to_release = arr_filp;
+	cb_txn->filp_to_release = cb_txn->filp_storage;
 	kref_init(&cb_txn->ref_cnt);
 
 	mutex_lock(&g_smcinvoke_lock);
@@ -2008,7 +2014,7 @@ static int marshal_out_tzcb_req(const struct smcinvoke_accept *user_req,
 		struct smcinvoke_cb_txn *cb_txn,
 		struct file **arr_filp)
 {
-	int ret = -EINVAL, i = 0;
+	int ret = -EINVAL, i = 0, j = 0;
 	int32_t tzhandles_to_release[SMCI_OBJECT_COUNTS_MAX_OO] = {0};
 	struct smcinvoke_tzcb_req *tzcb_req = cb_txn->cb_req;
 	union smcinvoke_tz_args *tz_args = tzcb_req->args;
@@ -2045,6 +2051,10 @@ static int marshal_out_tzcb_req(const struct smcinvoke_accept *user_req,
 	FOR_ARGS(i, tzcb_req->hdr.counts, OO) {
 		union smcinvoke_arg tmp_arg;
 
+		if (j >= SMCI_OBJECT_COUNTS_MAX_OO) {
+			ret = -EINVAL;
+			goto out;
+		}
 		if (copy_from_user((uint8_t *)&tmp_arg, u64_to_user_ptr(
 				user_req->buf_addr + i * sizeof(union smcinvoke_arg)),
 				sizeof(union smcinvoke_arg))) {
@@ -2052,11 +2062,11 @@ static int marshal_out_tzcb_req(const struct smcinvoke_accept *user_req,
 			goto out;
 		}
 		ret = get_tzhandle_from_uhandle(tmp_arg.o.fd,
-				tmp_arg.o.cb_server_fd, &arr_filp[i],
+				tmp_arg.o.cb_server_fd, &arr_filp[j],
 				&(tz_args[i].handle));
 		if (ret)
 			goto out;
-		tzhandles_to_release[i] = tz_args[i].handle;
+		tzhandles_to_release[j++] = tz_args[i].handle;
 
 		trace_marshal_out_tzcb_req(i, tmp_arg.o.fd,
 				tmp_arg.o.cb_server_fd, tz_args[i].handle);

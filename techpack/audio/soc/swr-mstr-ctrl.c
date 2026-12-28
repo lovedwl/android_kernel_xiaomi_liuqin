@@ -2429,8 +2429,14 @@ static int swrm_connect_port(struct swr_master *master,
 		return -EINVAL;
 	}
 	mutex_unlock(&swrm->devlock);
-	if (!swrm_is_port_en(master))
-		pm_runtime_get_sync(swrm->dev);
+	if (!swrm_is_port_en(master)) {
+		ret = pm_runtime_get_sync(swrm->dev);
+		if (ret < 0) {
+			pm_runtime_put_noidle(swrm->dev);
+			mutex_unlock(&swrm->mlock);
+			return ret;
+		}
+	}
 
 	for (i = 0; i < portinfo->num_port; i++) {
 		ret = swrm_get_master_port(swrm, &mstr_port_id, &mstr_ch_msk,
@@ -2506,6 +2512,10 @@ static int swrm_connect_port(struct swr_master *master,
 
 port_fail:
 mem_fail:
+	if (!swrm_is_port_en(master)) {
+		pm_runtime_mark_last_busy(swrm->dev);
+		pm_runtime_put_autosuspend(swrm->dev);
+	}
 	swr_port_response(master, portinfo->tid);
 	/* cleanup  port reqs in error condition */
 	swrm_cleanup_disabled_port_reqs(master);

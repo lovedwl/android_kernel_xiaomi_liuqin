@@ -3144,12 +3144,13 @@ static int msm_pcie_clk_init(struct msm_pcie_dev_t *dev)
 
 		rc = clk_prepare_enable(info->hdl);
 
-		if (rc)
+		if (rc) {
 			PCIE_ERR(dev, "PCIe: RC%d failed to enable clk %s\n",
 				dev->rc_idx, info->name);
-		else
-			PCIE_DBG2(dev, "enable clk %s for RC%d.\n",
-				info->name, dev->rc_idx);
+			break;
+		}
+		PCIE_DBG2(dev, "enable clk %s for RC%d.\n",
+			info->name, dev->rc_idx);
 	}
 
 	if (rc) {
@@ -3167,6 +3168,7 @@ static int msm_pcie_clk_init(struct msm_pcie_dev_t *dev)
 			clk_set_parent(dev->pipe_clk_mux, dev->ref_clk_src);
 
 		regulator_disable(dev->gdsc);
+		return rc;
 	}
 
 	for (i = 0; i < MSM_PCIE_MAX_RESET; i++) {

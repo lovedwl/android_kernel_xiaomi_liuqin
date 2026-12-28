@@ -1743,8 +1743,10 @@ static int fastrpc_mmap_create(struct fastrpc_file *fl, int fd, struct dma_buf *
 bail:
 	if (map)
 		ktime_get_real_ts64(&map->map_end_time);
-	if (err && map)
-		fastrpc_mmap_free(map, 0);
+	if (err && map) {
+		map->refs = 1;
+		fastrpc_mmap_free(map, 1);
+	}
 	return err;
 }
 
@@ -4856,14 +4858,16 @@ static int fastrpc_mmap_on_dsp(struct fastrpc_file *fl, uint32_t flags,
 			ADSPRPC_ERR(
 				"rh hyp assign failed with %d for phys 0x%llx, size %zu\n",
 				err, phys, size);
-			err = -EADDRNOTAVAIL;
-			err = fastrpc_unmap_on_dsp(fl,
-				*raddr, phys, size, flags);
-			if (err) {
-				ADSPRPC_ERR(
-					"failed to unmap %d for phys 0x%llx, size %zd\n",
-					err, phys, size);
+			{
+				int unmap_err = fastrpc_unmap_on_dsp(fl,
+						*raddr, phys, size, flags);
+				if (unmap_err)
+					ADSPRPC_ERR(
+						"failed to unmap %d for phys 0x%llx, size %zd\n",
+						unmap_err, phys, size);
 			}
+			err = -EADDRNOTAVAIL;
+			*raddr = 0;
 			goto bail;
 		}
 	}

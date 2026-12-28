@@ -1573,6 +1573,8 @@ static int gpi_pause(struct dma_chan *chan)
 	for (i = 0; i < MAX_CHANNELS_PER_GPII; i++) {
 		ret = gpi_stop_chan(&gpii->gchan[i]);
 		if (ret) {
+			while (i-- > 0)
+				gpi_send_cmd(gpii, &gpii->gchan[i], GPI_CH_CMD_START);
 			mutex_unlock(&gpii->ctrl_lock);
 			return ret;
 		}
@@ -1612,6 +1614,7 @@ static int gpi_resume(struct dma_chan *chan)
 		ret = gpi_send_cmd(gpii, &gpii->gchan[i], GPI_CH_CMD_START);
 		if (ret) {
 			dev_err(gpii->gpi_dev->dev, "Error starting chan, ret:%d\n", ret);
+			disable_irq(gpii->irq);
 			mutex_unlock(&gpii->ctrl_lock);
 			return ret;
 		}
