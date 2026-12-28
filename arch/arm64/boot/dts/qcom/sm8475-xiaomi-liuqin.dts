@@ -336,15 +336,6 @@
 			no-map;
 		};
 
-		rmtfs_mem: memory@f8700000 {
-			compatible = "qcom,rmtfs-mem";
-			reg = <0x0 0xf8700000 0x0 0x280000>;
-			no-map;
-
-			qcom,client-id = <1>;
-			qcom,vmid = <QCOM_SCM_VMID_MSS_MSA>;
-		};
-
 		splash_region@b8000000 {
 			reg = <0x0 0xb8000000 0x0 0x2b00000>;
 			no-map;
@@ -3656,4 +3647,19 @@
 		qcom,wireless-fw-name = "idt9415.bin";
 		qcom,shutdown-voltage = <0xd16>;
 	};
+};
+
+/*
+ * MLG-78: Reclaim 388.5 MiB of unused no-map reserved RAM on Wi-Fi-only liuqin:
+ * - mpss_mem (306 MiB): modem PAS is disabled in both stock and mainline DT.
+ * - oem_vm_mem (80 MiB): unreferenced in DT and part of ordinary RAM in stock.
+ * - rmtfs_mem (2.5 MiB): duplicate declaration removed above (matching /delete-node/).
+ * trust_ui_vm_mem (0xe0b00000) is preserved because stock keeps it for QTEE TrustUI.
+ */
+&mpss_mem {
+	status = "disabled";
+};
+
+&oem_vm_mem {
+	status = "disabled";
 };
