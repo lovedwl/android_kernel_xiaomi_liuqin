@@ -1135,6 +1135,14 @@ void usb_gadget_set_state(struct usb_gadget *gadget,
 	if (!gadget->teardown)
 		schedule_work(&gadget->work);
 	spin_unlock_irqrestore(&gadget->state_lock, flags);
+
+	if (gadget->dev.parent && device_can_wakeup(gadget->dev.parent)) {
+		if (state == USB_STATE_CONFIGURED)
+			pm_stay_awake(gadget->dev.parent);
+		else
+			pm_relax(gadget->dev.parent);
+	}
+
 	trace_usb_gadget_set_state(gadget, 0);
 }
 EXPORT_SYMBOL_GPL(usb_gadget_set_state);
@@ -1574,6 +1582,9 @@ void usb_del_gadget(struct usb_gadget *gadget)
 
 	if (!udc)
 		return;
+
+	if (gadget->dev.parent && device_can_wakeup(gadget->dev.parent))
+		pm_relax(gadget->dev.parent);
 
 	dev_vdbg(gadget->dev.parent, "unregistering gadget\n");
 
