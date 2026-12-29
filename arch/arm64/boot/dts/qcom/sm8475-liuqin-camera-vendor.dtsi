@@ -245,16 +245,23 @@
 		power-domains = <&camcc SFE_1_GDSC>;
 	};
 	/*
-	 * Keep MMCX and MXC at TURBO_L1 whenever TITAN_TOP_GDSC is powered on
-	 * (camera active) so high-rate camera PLLs (PLL0 1.2GHz, PLL1 1.4GHz,
-	 * PLL3 1.45GHz, PLL8 960MHz) never brown out.  When TITAN_TOP_GDSC
-	 * collapses on camera close, both votes drop cleanly.
+	 * Stock cape-camcc requires vdd_mm (MMCX), vdd_mxa (MX), and vdd_mxc
+	 * (MXC). Keep all three at TURBO_L1 whenever TITAN_TOP_GDSC is powered
+	 * on so high-rate camera PLLs never brown out; all three drop cleanly
+	 * when TITAN_TOP_GDSC collapses on camera close.
 	 */
+	cam_mx_voter: regulator-cam-mx-voter {
+		compatible = "qcom,genpd-regulator";
+		regulator-name = "cam_mx_voter";
+		power-domains = <&rpmhpd RPMHPD_MX>;
+		required-opps = <&rpmhpd_opp_turbo_l1>;
+	};
 	cam_mxc_voter: regulator-cam-mxc-voter {
 		compatible = "qcom,genpd-regulator";
 		regulator-name = "cam_mxc_voter";
 		power-domains = <&rpmhpd RPMHPD_MXC>;
 		required-opps = <&rpmhpd_opp_turbo_l1>;
+		vin-supply = <&cam_mx_voter>;
 	};
 	cam_mmcx_voter: regulator-cam-mmcx-voter {
 		compatible = "qcom,genpd-regulator";

@@ -3026,10 +3026,40 @@
 	 * Mainline gpucc/dispcc expose GDSCs as genpd power-domains while
 	 * vendor GPU/Display drivers expect regulator supplies.
 	 */
+	/*
+	 * Stock cape-gpucc requires vdd_cx (CX), vdd_mx (MX), and vdd_mxc
+	 * (MXC). Chain parent voters onto gpu_cc_cx_gdsc so active GPU
+	 * workloads never undervolt CX/MX/MXC once rpmhpd sync_state runs,
+	 * while releasing all three cleanly when GPU_CX_GDSC collapses.
+	 */
+	gpu_mx_voter: regulator-gpu-mx-voter {
+		compatible = "qcom,genpd-regulator";
+		regulator-name = "gpu_mx_voter";
+		power-domains = <&rpmhpd RPMHPD_MX>;
+		required-opps = <&rpmhpd_opp_nom>;
+	};
+
+	gpu_mxc_voter: regulator-gpu-mxc-voter {
+		compatible = "qcom,genpd-regulator";
+		regulator-name = "gpu_mxc_voter";
+		power-domains = <&rpmhpd RPMHPD_MXC>;
+		required-opps = <&rpmhpd_opp_nom>;
+		vin-supply = <&gpu_mx_voter>;
+	};
+
+	gpu_cx_voter: regulator-gpu-cx-voter {
+		compatible = "qcom,genpd-regulator";
+		regulator-name = "gpu_cx_voter";
+		power-domains = <&rpmhpd RPMHPD_CX>;
+		required-opps = <&rpmhpd_opp_nom>;
+		vin-supply = <&gpu_mxc_voter>;
+	};
+
 	gpu_cc_cx_gdsc_reg: regulator-gpu-cx-gdsc {
 		compatible = "qcom,genpd-regulator";
 		regulator-name = "gpu_cc_cx_gdsc";
 		power-domains = <&gpucc GPU_CX_GDSC>;
+		vin-supply = <&gpu_cx_voter>;
 	};
 
 	gpu_cc_gx_gdsc_reg: regulator-gpu-gx-gdsc {

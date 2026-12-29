@@ -78,11 +78,25 @@
 };
 
 &soc {
+	/*
+	 * Stock cape-dispcc requires both vdd_mm (MMCX) and vdd_mxa (MX).
+	 * Once rpmhpd sync_state drops unused rails to 0, running MDP/DSI
+	 * without an MX vote browns out VDD_MXA during DFPS switches or
+	 * camera teardown (causing display corruption / silent hard reset).
+	 */
+	disp_mx_voter: regulator-disp-mx-voter {
+		compatible = "qcom,genpd-regulator";
+		regulator-name = "disp_mx_voter";
+		power-domains = <&rpmhpd RPMHPD_MX>;
+		required-opps = <&rpmhpd_opp_nom>;
+	};
+
 	mmcx_gdsc_reg: regulator-mmcx-gdsc {
 		compatible = "qcom,genpd-regulator";
 		regulator-name = "mmcx_gdsc";
 		power-domains = <&rpmhpd RPMHPD_MMCX>;
 		required-opps = <&rpmhpd_opp_nom>;
+		vin-supply = <&disp_mx_voter>;
 	};
 
 	disp_cc_mdss_core_gdsc_reg: regulator-disp-mdss-gdsc {
