@@ -4231,10 +4231,18 @@ static int qmp_combo_com_init(struct qmp_combo *qmp, bool force)
 		qphy_clrbits(aon_toggle, cfg->regs[QPHY_DP_AON_TOGGLE_ENABLE], 0x1);
 	}
 
-	/* Use software based port select and switch on typec orientation */
-	val = SW_PORTSELECT_MUX;
-	if (qmp->orientation == TYPEC_ORIENTATION_REVERSE)
-		val |= SW_PORTSELECT_VAL;
+	/*
+	 * Use software based port select only when Type-C orientation is
+	 * explicitly known; otherwise leave SW_PORTSELECT_MUX clear so the
+	 * hardware portselect pin (gpio91 / usb_phy) tracks both cable
+	 * orientations on plain USB3 cables without DP AltMode.
+	 */
+	val = 0;
+	if (qmp->orientation != TYPEC_ORIENTATION_NONE) {
+		val = SW_PORTSELECT_MUX;
+		if (qmp->orientation == TYPEC_ORIENTATION_REVERSE)
+			val |= SW_PORTSELECT_VAL;
+	}
 
 	if (cfg->invert_cc_polarity)
 		val |= INVERT_CC_POLARITY;

@@ -265,6 +265,14 @@ static void __dwc3_set_mode(struct work_struct *work)
 	case DWC3_GCTL_PRTCAP_DEVICE:
 		dwc3_core_soft_reset(dwc);
 
+		if (DWC3_IP_IS(DWC31) && dwc->maximum_speed == USB_SPEED_SUPER) {
+			for (i = 0; i < dwc->num_usb3_ports; i++) {
+				reg = dwc3_readl(dwc, DWC3_LLUCTL(i));
+				reg |= DWC3_LLUCTL_FORCE_GEN1;
+				dwc3_writel(dwc, DWC3_LLUCTL(i), reg);
+			}
+		}
+
 		dwc3_event_buffers_setup(dwc);
 
 		if (dwc->usb2_phy)

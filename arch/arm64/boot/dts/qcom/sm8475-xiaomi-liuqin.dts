@@ -239,16 +239,10 @@
 	 * OTG dual-role port, and the QMP combo PHY takes the cable orientation
 	 * for its lane swap.
 	 *
-	 * The cable orientation reaches the kernel only through the DP alt-mode
-	 * notification (pmic_glink_altmode), decoded as typec_orientation enum
-	 * values, and that is the source the vendor DP driver uses too -- its
-	 * dp_aux_configure_aux_switch() maps 1 -> SBU normal, 2 -> SBU reverse.
-	 * There is deliberately no "orientation-gpios" here: TLMM gpio91 is the
-	 * QMP combo PHY port-select input (see usb3_phy_portselect_default), not
-	 * a CC-orientation line.  Declaring it as an orientation GPIO made
-	 * ucsi_glink drive the USB-C port orientation from a pin that reads a
-	 * constant, which pinned the FSA4480 SBU switch to one polarity and
-	 * broke DP AUX for both cable orientations.
+	 * TLMM gpio91 carries live Type-C CC polarity (verified low/high across
+	 * both cable orientations on liuqin); wiring it as orientation-gpios on
+	 * pmic-glink lets ucsi_glink drive typec_set_orientation() -> QMP combo
+	 * PHY lane muxing on plain USB 3.0 cables even without DP AltMode.
 	 */
 	pmic-glink {
 		compatible = "qcom,sm8475-pmic-glink",
@@ -256,6 +250,7 @@
 			     "qcom,pmic-glink";
 		io-channels = <&pmk8350_vadc PM8350B_ADC7_AMUX_THM4_100K_PU>;
 		io-channel-names = "connector-temp";
+		orientation-gpios = <&tlmm 91 GPIO_ACTIVE_HIGH>;
 		#address-cells = <1>;
 		#size-cells = <0>;
 

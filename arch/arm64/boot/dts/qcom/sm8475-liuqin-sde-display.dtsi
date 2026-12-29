@@ -89,6 +89,7 @@
 		compatible = "qcom,genpd-regulator";
 		regulator-name = "disp_cc_mdss_core_gdsc";
 		power-domains = <&dispcc MDSS_GDSC>;
+		vin-supply = <&mmcx_gdsc_reg>;
 	};
 
 	dsi_panel_pwr_supply_M81: dsi_panel_pwr_supply_M81 {
