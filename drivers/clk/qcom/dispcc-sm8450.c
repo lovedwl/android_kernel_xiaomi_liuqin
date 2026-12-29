@@ -1649,7 +1649,7 @@ static struct clk_branch disp_cc_sleep_clk = {
 				&disp_cc_sleep_clk_src.clkr.hw,
 			},
 			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT,
+			.flags = CLK_SET_RATE_PARENT | CLK_IS_CRITICAL,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -1843,6 +1843,22 @@ static int disp_cc_sm8450_probe(struct platform_device *pdev)
 
 	/* Keep some clocks always-on */
 	qcom_branch_set_clk_en(regmap, 0xe05c); /* DISP_CC_XO_CLK */
+
+	/*
+	 * Keep bootloader-active splash display clocks alive across
+	 * late_initcall_sync(clk_disable_unused) until modular msm_drm.ko
+	 * probes and takes over MDSS; once msm_drm claims and disables them
+	 * on blank, they still gate off normally.
+	 */
+	for (int i = 0; i < ARRAY_SIZE(disp_cc_sm8450_clocks); i++) {
+		struct clk_regmap *clkr = disp_cc_sm8450_clocks[i];
+
+		if (clkr && clkr->hw.init) {
+			struct clk_init_data *init =
+				(struct clk_init_data *)clkr->hw.init;
+			init->flags |= CLK_IGNORE_UNUSED;
+		}
+	}
 
 	ret = qcom_cc_really_probe(&pdev->dev, &disp_cc_sm8450_desc, regmap);
 	if (ret)

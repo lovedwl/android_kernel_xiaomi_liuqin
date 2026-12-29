@@ -518,6 +518,26 @@ static int pmic_glink_ucsi_probe(struct auxiliary_device *adev,
 					     "unable to acquire orientation gpio\n");
 
 		ucsi->port_orientation[port] = desc;
+
+		/*
+		 * Apply the initial cable orientation from the hardware GPIO
+		 * immediately during probe (before ADSP PDR brings up UCSI),
+		 * so the QMP combo PHY selects the right SuperSpeed lane prior
+		 * to USB gadget enumeration on reverse-plugged Type-C cables.
+		 */
+		{
+			struct typec_switch *sw = fwnode_typec_switch_get(fwnode);
+
+			if (!IS_ERR_OR_NULL(sw)) {
+				int val = gpiod_get_value(desc);
+
+				if (val >= 0)
+					typec_switch_set(sw, val ?
+							 TYPEC_ORIENTATION_REVERSE :
+							 TYPEC_ORIENTATION_NORMAL);
+				typec_switch_put(sw);
+			}
+		}
 	}
 
 	ucsi->client = devm_pmic_glink_client_alloc(dev, PMIC_GLINK_OWNER_USBC,
