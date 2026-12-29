@@ -445,10 +445,13 @@
 				 * DRM/SF still think the display is ON (only
 				 * unprepare/prepare recovers it).
 				 *
-				 * Stock also lists 144 Hz (0x90); kept out until
-				 * the 144 Hz mode is verified on the panel.
+				 * Stock also lists 144 Hz (0x90) and low-rate
+				 * 50/48/30 Hz (0x32/0x30/0x1e); drop <60 Hz so
+				 * SDM idle-fallback never switches the m81 LCD
+				 * to 30 Hz (which flickers visibly) and stays
+				 * cleanly in 60/90/120 Hz.
 				 */
-				qcom,dsi-supported-dfps-list = <0x78 0x5a 0x3c 0x32 0x30 0x1e>;
+				qcom,dsi-supported-dfps-list = <0x78 0x5a 0x3c>;
 				qcom,mdss-dsi-pan-fps-update = "dfps_immediate_porch_mode_vfp";
 				qcom,mdss-dsi-pan-enable-dynamic-fps;
 				qcom,mdss-dsi-panel-blackness-level = <0xc9e>;
